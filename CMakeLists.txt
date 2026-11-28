@@ -7,16 +7,23 @@ set(CMAKE_C_EXTENSIONS OFF)
 set(LIBRARY_TYPE STATIC)
 set(ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 
-project(blocked C)
+project(foidcraft C)
 
 # Fetch Dependencies
 include(FetchContent)
+FetchContent_Declare(
+  sf-std
+  GIT_REPOSITORY https://github.com/septumfunk/sf-std.git
+  GIT_TAG master
+)
+FetchContent_MakeAvailable(sf-std)
 FetchContent_Declare(
   gamma
   GIT_REPOSITORY https://github.com/septumfunk/gamma.git
   GIT_TAG master
 )
 FetchContent_MakeAvailable(gamma)
+find_package(raylib CONFIG REQUIRED)
 
 add_compile_options(
   -Wall -Wextra -Werror
@@ -27,9 +34,11 @@ add_compile_options(
 
 add_executable(${PROJECT_NAME}
   src/main.c
+  src/world.c
+  src/render.c
 )
 target_include_directories(${PROJECT_NAME} PUBLIC ${ROOT}/include)
-target_link_libraries(${PROJECT_NAME} PUBLIC gamma)
+target_link_libraries(${PROJECT_NAME} PUBLIC sf-std gamma raylib)
 
 # Sanitizer suite
 option(ENABLE_SANITIZERS "Enable sanitizers" OFF)
