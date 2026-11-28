@@ -243,6 +243,7 @@ void fc_chunk_meshr(fc_renderer *renderer, const fc_world *world, const fc_chunk
     fc_chunkmesh *m = renderer->chunk_meshes + index;
     if (m->generated)
         free(m->mesh.tris);
+
     *m = (fc_chunkmesh) {mesh, true};
 }
 

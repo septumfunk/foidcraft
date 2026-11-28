@@ -25,6 +25,8 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(gamma)
 find_package(raylib CONFIG REQUIRED)
 
+add_library(ini_parser STATIC ${ROOT}/src/ini_parser.c)
+
 add_compile_options(
   -Wall -Wextra -Werror
   -Wpedantic -Wconversion -Wuninitialized
@@ -38,7 +40,7 @@ add_executable(${PROJECT_NAME}
   src/render.c
 )
 target_include_directories(${PROJECT_NAME} PUBLIC ${ROOT}/include)
-target_link_libraries(${PROJECT_NAME} PUBLIC sf-std gamma raylib)
+target_link_libraries(${PROJECT_NAME} PUBLIC sf-std gamma raylib ini_parser)
 
 # Sanitizer suite
 option(ENABLE_SANITIZERS "Enable sanitizers" OFF)

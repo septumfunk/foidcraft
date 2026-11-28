@@ -2,16 +2,25 @@
 #include "gamma/render.h"
 #include "render.h"
 #include "world.h"
+#include <assert.h>
 #include <raylib.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-#define FPS        0
-#define FPS_SAMPLE 16
-#define WIDTH      426
-#define HEIGHT     240
-#define SCALE      3
+#include "ini_parser.h"
 
+#define FPS_SAMPLE 16
+
+typedef struct {
+    uint32_t fps_target;
+    float fov;
+    gm_vec2u resolution;
+    uint32_t scale;
+} fc_config;
+static fc_config config;
+
+static fc_blockid place_block = FC_BLOCK_RED;
 static fc_renderer renderer;
 static Texture2D FB_TEX;
 static uint32_t fps_sample[FPS_SAMPLE] = {0};
@@ -21,12 +30,12 @@ static char passes[64] = {0};
 static char debug_text[64] = {0};
 static char coord_text[64] = {0};
 static fc_blockid looking = FC_BLOCK_AIR;
-
 static void init_framebuffer(gm_vec2u size, gm_color fill) {
-    InitWindow(WIDTH * SCALE, HEIGHT * SCALE, "Gamma (Raylib)");
-    if (FPS > 0) SetTargetFPS(FPS);
+    InitWindow((int)(config.resolution.x * config.scale), (int)(config.resolution.y * config.scale), "Foidcraft Lite");
+    if (config.fps_target > 0)
+        SetTargetFPS((int)config.fps_target);
 
-    renderer = fc_renderer_new(size, 90, fill);
+    renderer = fc_renderer_new(size, config.fov, fill);
     Image img = {
         .data = renderer.fb.pixels,
         .width = (int)size.x,
@@ -43,14 +52,28 @@ static void draw_framebuffer(void) {
     BeginDrawing();
 
     ClearBackground(BLACK);
-    DrawTexturePro(FB_TEX, (Rectangle){0, 0, WIDTH, HEIGHT}, (Rectangle){0, 0, WIDTH * SCALE, HEIGHT * SCALE}, (Vector2){0, 0}, 0, WHITE);
+    DrawTexturePro(FB_TEX,
+        (Rectangle){0, 0, (float)config.resolution.x, (float)config.resolution.y},
+        (Rectangle){0, 0, (float)(config.resolution.x * config.scale),
+            (float)(config.resolution.y * config.scale)},
+        (Vector2){0, 0}, 0, WHITE
+    );
     DrawText(fps_text, 12, 8, 20, GREEN);
     DrawText(passes, 12, 32, 20, RED);
     DrawText(debug_text, 12, 56, 20, BLUE);
-    DrawText(coord_text, 12, HEIGHT * SCALE - 48, 20, YELLOW);
+    DrawText(coord_text, 12, (int)(config.resolution.y * config.scale) - 48, 20, YELLOW);
 
-    int cx = WIDTH * SCALE / 2;
-    int cy = HEIGHT * SCALE / 2;
+    gm_color c = fc_blockdata(place_block).color;
+    DrawRectangle((int)(config.resolution.x * config.scale) - 56, 8, 48, 48, (Color){c.r, c.g, c.b, c.a});
+    DrawText(
+        fc_blockdata(place_block).string,
+        (int)(config.resolution.x * config.scale) - 56,
+        58,
+        16, YELLOW
+    );
+
+    int cx = config.resolution.x * config.scale / 2;
+    int cy = config.resolution.y * config.scale / 2;
 
     DrawLine(cx - 6, cy, cx + 6, cy, WHITE);
     DrawLine(cx, cy - 6, cx, cy + 6, WHITE);
@@ -63,11 +86,11 @@ void move(fc_world *world) {
 
     gm_vec3 move = GM_VEC3_NULL;
     float movex1 = IsKeyDown(KEY_D) - IsKeyDown(KEY_A);
-    move.x += delta_time * 7.5f * movex1;
+    move.x += delta_time * 6.0f * movex1;
     float movey1 = IsKeyDown(KEY_SPACE) - IsKeyDown(KEY_LEFT_SHIFT);
     move.y += delta_time * 5.0f * movey1;
     float movez1 = IsKeyDown(KEY_W) - IsKeyDown(KEY_S);
-    move.z += delta_time * 7.5f * movez1;
+    move.z += delta_time * 6.0f * movez1;
 
     Vector2 mouse = GetMouseDelta();
     world->player.tf.rotation.y += mouse.x * 0.15f;
@@ -146,7 +169,7 @@ void block_selection(fc_world *world) {
                 {to_mod.x, to_mod.y, to_mod.z + 1},
             };
 
-            fc_blockid replace = FC_BLOCK_RED;
+            fc_blockid replace = place_block;
             if (action == -1) {
                 replace = FC_BLOCK_AIR;
                 for (size_t i = 0; i < sizeof(neighbors) / sizeof(*neighbors); ++i) {
@@ -177,11 +200,97 @@ void block_selection(fc_world *world) {
     }
 }
 
+const char *DEFAULT_CONFIG = "[display]\nfps = 0 ; 0 = unlocked\nfov = 90\nwidth = 426\nheight = 240\nscale = 3\n";
+
+bool load_config(void) {
+    // defaults
+    config.fps_target = 0;
+    config.fov = 90;
+    config.resolution = (gm_vec2u){426, 240};
+    config.scale = 3;
+
+    ini_context_t ctx = {0};
+
+    FILE *f = fopen("settings.ini", "r");
+    if (f == NULL) {
+        perror("Config: missing");
+        f = fopen("settings.ini", "w");
+        if (f == NULL) {
+            perror("Config write fail: ");
+            return false;
+        }
+        printf("Created new config\n");
+
+        fwrite(DEFAULT_CONFIG, strlen(DEFAULT_CONFIG), 1, f);
+    }
+
+    fseek(f, 0, SEEK_END);
+    long l = ftell(f);
+    if (l < 0) {
+        printf("Config malformed. Delete to regenerate\n");
+        fclose(f);
+        return false;
+    }
+    size_t length = (size_t)l;
+    rewind(f);
+
+    char* buffer = malloc(length + 1);
+    assert(buffer);
+    size_t bytes_read = fread(buffer, 1, length, f);
+    buffer[bytes_read] = '\0';
+    fclose(f);
+
+    if(!ini_initialize(&ctx, buffer, bytes_read))
+    {
+        fprintf(stderr, "Initialization failed\n");
+        return 1;
+    }
+
+    char value[128];
+    if(ini_getValue(&ctx, "display", "fps", value, sizeof(value))) {
+        uint64_t target = strtoul(value, NULL, 10);
+        if (target >= 0 && target <= UINT32_MAX)
+            config.fps_target = (uint32_t)target;
+    }
+    if(ini_getValue(&ctx, "display", "fov", value, sizeof(value))) {
+        float target = strtof(value, NULL);
+        if (target >= 0 && target < 180)
+            config.fov = target;
+    }
+    if(ini_getValue(&ctx, "display", "width", value, sizeof(value))) {
+        uint64_t target = strtoul(value, NULL, 10);
+        if (target >= 0 && target <= UINT32_MAX)
+            config.resolution.x = (uint32_t)target;
+    }
+    if(ini_getValue(&ctx, "display", "height", value, sizeof(value))) {
+        uint64_t target = strtoul(value, NULL, 10);
+        if (target >= 0 && target <= UINT32_MAX)
+            config.resolution.y = (uint32_t)target;
+    }
+    if(ini_getValue(&ctx, "display", "scale", value, sizeof(value))) {
+        uint64_t target = strtoul(value, NULL, 10);
+        if (target >= 0 && target <= UINT32_MAX)
+            config.scale = (uint32_t)target;
+    }
+
+    ini_cleanup(&ctx);
+    free(buffer);
+
+    return true;
+}
+
 int main(void) {
-    init_framebuffer((gm_vec2u){WIDTH, HEIGHT}, GM_LIGHTBLUE);
+    if (!load_config()) return -1;
+    init_framebuffer(config.resolution, GM_LIGHTBLUE);
     fc_world world = fc_world_generate((gm_vec3u){FC_WORLD_X, FC_WORLD_Y, FC_WORLD_Z});
     renderer.main_cam.transform.parent = &world.player.tf;
     renderer.main_cam.transform.position.y = 1.75f;
+    renderer.render_distance = 4;
+
+    renderer.main_cam.filters.mask ^= GM_FILTER_DEPTHSHADE;
+    renderer.main_cam.filters.depth_shade.near = 0.01f;
+    renderer.main_cam.filters.depth_shade.far = renderer.render_distance * FC_CHUNK_Z;
+    renderer.main_cam.filters.depth_shade.strength = 0.3f;
 
     DisableCursor();
 
@@ -195,11 +304,28 @@ int main(void) {
             renderer.passes ^= GM_PASS_TRANSPARENT;
         if (IsKeyPressed(KEY_THREE))
             renderer.passes ^= GM_PASS_WIREFRAME;
+        if (IsKeyPressed(KEY_FOUR))
+            renderer.main_cam.filters.mask ^= GM_FILTER_DEPTHSHADE;
 
-        if (IsKeyPressed(KEY_EQUAL) && renderer.render_distance < 32)
+        if (IsKeyPressed(KEY_EQUAL) && renderer.render_distance < 32) {
             renderer.render_distance += 2;
-        if (IsKeyPressed(KEY_MINUS) && renderer.render_distance > 2)
+            renderer.main_cam.filters.depth_shade.far = renderer.render_distance * FC_CHUNK_Z;
+        }
+        if (IsKeyPressed(KEY_MINUS) && renderer.render_distance > 2) {
             renderer.render_distance -= 2;
+            renderer.main_cam.filters.depth_shade.far = renderer.render_distance * FC_CHUNK_Z;
+        }
+
+        if (IsKeyPressed(KEY_Q)) {
+            if (place_block == FC_BLOCK_GLASS)
+                place_block = FC_BLOCK_COUNT - 1;
+            else  --place_block;
+        }
+        if (IsKeyPressed(KEY_E)) {
+            ++place_block;
+            if (place_block == FC_BLOCK_COUNT)
+                place_block = 1;
+        }
 
         fc_render_world(&renderer, &world);
         display_hud(&world);
