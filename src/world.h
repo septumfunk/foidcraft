@@ -34,6 +34,8 @@ typedef fc_blockid *fc_chunkdata;
 
 typedef struct {
     gm_transform tf;
+    gm_vec3i looking;
+    bool is_looking;
 } fc_player;
 
 typedef struct {
@@ -42,10 +44,22 @@ typedef struct {
     fc_player player;
 } fc_world;
 
+static inline int32_t fc_floor_div(int32_t a, int32_t b) {
+    int32_t q = a / b;
+    int32_t r = a % b;
+    return q - (r < 0);
+}
+static inline gm_vec3i fc_block_chunk(gm_vec3i block) {
+    return (gm_vec3i) {
+        fc_floor_div(block.x, FC_CHUNK_X),
+        fc_floor_div(-1 - block.y, FC_CHUNK_Y),
+        fc_floor_div(block.z, FC_CHUNK_Z),
+    };
+}
 static inline gm_vec3i fc_player_chunk(const fc_world *world) {
     return (gm_vec3i) {
         (int32_t)floorf(world->player.tf.position.x / FC_CHUNK_X),
-        (int32_t)ceilf(-world->player.tf.position.y / FC_CHUNK_Y),
+        (int32_t)floorf(-world->player.tf.position.y / FC_CHUNK_Y),
         (int32_t)floorf(world->player.tf.position.z / FC_CHUNK_Z),
     };
 }
@@ -57,12 +71,40 @@ static inline void fc_chunk_setblock(const fc_chunkdata chunk, gm_vec3u position
     chunk[position.x + FC_CHUNK_X * (position.z + FC_CHUNK_Z * position.y)] = block;
 }
 
+
 static inline size_t fc_chunkindex(const fc_world *world, gm_vec3u position) {
     return position.x +
         world->size.x * (position.z + world->size.z * position.y);
 }
 static inline fc_chunkdata fc_getchunku(const fc_world *world, gm_vec3u position) {
     return world->chunks[fc_chunkindex(world, position)];
+}
+
+static inline fc_blockid fc_world_getblock(const fc_world *world, gm_vec3i b) {
+    int32_t gx = b.x + (int32_t)world->size.x / 2 * FC_CHUNK_X;
+    int32_t gy = (int32_t)world->size.y / 2 * FC_CHUNK_Y - 1 - b.y;
+    int32_t gz = b.z + (int32_t)world->size.z / 2 * FC_CHUNK_Z;
+    if (gx < 0 || gy < 0 || gz < 0 ||
+        gx >= (int32_t)world->size.x * FC_CHUNK_X ||
+        gy >= (int32_t)world->size.y * FC_CHUNK_Y ||
+        gz >= (int32_t)world->size.z * FC_CHUNK_Z)
+        return FC_BLOCK_AIR;
+
+    fc_chunkdata chunk = fc_getchunku(world, (gm_vec3u){(uint32_t)(gx / FC_CHUNK_X), (uint32_t)(gy / FC_CHUNK_Y), (uint32_t)(gz / FC_CHUNK_Z)});
+    return fc_chunk_getblock(chunk, (gm_vec3u){(uint32_t)(gx % FC_CHUNK_X), (uint32_t)(gy % FC_CHUNK_Y), (uint32_t)(gz % FC_CHUNK_Z)});
+}
+static inline void fc_world_setblock(const fc_world *world, gm_vec3i position, fc_blockid block) {
+    int32_t gx = position.x + (int32_t)world->size.x / 2 * FC_CHUNK_X;
+    int32_t gy = (int32_t)world->size.y / 2 * FC_CHUNK_Y - 1 - position.y;
+    int32_t gz = position.z + (int32_t)world->size.z / 2 * FC_CHUNK_Z;
+    if (gx < 0 || gy < 0 || gz < 0 ||
+        gx >= (int32_t)world->size.x * FC_CHUNK_X ||
+        gy >= (int32_t)world->size.y * FC_CHUNK_Y ||
+        gz >= (int32_t)world->size.z * FC_CHUNK_Z)
+        return;
+
+    fc_chunkdata chunk = fc_getchunku(world, (gm_vec3u){(uint32_t)(gx / FC_CHUNK_X), (uint32_t)(gy / FC_CHUNK_Y), (uint32_t)(gz / FC_CHUNK_Z)});
+    fc_chunk_setblock(chunk, (gm_vec3u){(uint32_t)(gx % FC_CHUNK_X), (uint32_t)(gy % FC_CHUNK_Y), (uint32_t)(gz % FC_CHUNK_Z)}, block);
 }
 
 static inline gm_vec3u fc_tovecu(const fc_world *world, gm_vec3i position) {
@@ -90,5 +132,14 @@ static inline fc_chunkdata fc_getchunk(const fc_world *world, gm_vec3i position)
 
 fc_chunkdata fc_chunk_new(fc_blockid fill);
 fc_world fc_world_generate(gm_vec3u size);
+
+typedef struct {
+    bool hit;
+    gm_vec3i block;
+    gm_vec3i normal;
+    fc_blockid id;
+} fc_raycast;
+
+fc_raycast fc_world_raycast(const fc_world *world, gm_vec3 o, gm_vec3 d, float max_dist);
 
 #endif // FC_WORLD_H

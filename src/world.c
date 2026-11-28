@@ -46,10 +46,10 @@ fc_world fc_world_generate(gm_vec3u size) {
             for (uint32_t cx = 0; cx < size.x; ++cx) {
                 size_t index = cx + size.x * (cz + size.z * cy);
 
-                fc_chunkdata chunk = fc_chunk_new(FC_BLOCK_STONE);
+                fc_chunkdata chunk = fc_chunk_new(cy < size.y / 2 ? FC_BLOCK_AIR : FC_BLOCK_STONE);
                 assert(chunk);
 
-                                if (cy == 0) {
+                if (cy == size.y / 2) {
                     bool water = (rand() % 8) == 0;
                     float px = 0.0f, pz = 0.0f, rx = 0.0f, rz = 0.0f, depth = 0.0f;
                     if (water) {
@@ -91,4 +91,44 @@ fc_world fc_world_generate(gm_vec3u size) {
     }
 
     return world;
+}
+
+// Amanatides & Woo
+fc_raycast fc_world_raycast(const fc_world *world, gm_vec3 o, gm_vec3 d, float max_dist) {
+    fc_raycast r = {0};
+    gm_vec3i b = {(int32_t)floorf(o.x), (int32_t)floorf(o.y), (int32_t)floorf(o.z)};
+    gm_vec3i step = {d.x > 0.0f ? 1 : -1, d.y > 0.0f ? 1 : -1, d.z > 0.0f ? 1 : -1};
+
+    gm_vec3 delta = {
+        d.x != 0.0f ? fabsf(1.0f / d.x) : INFINITY,
+        d.y != 0.0f ? fabsf(1.0f / d.y) : INFINITY,
+        d.z != 0.0f ? fabsf(1.0f / d.z) : INFINITY,
+    };
+    gm_vec3 next = {
+        (d.x > 0.0f ? (float)b.x + 1.0f - o.x : o.x - (float)b.x) * delta.x,
+        (d.y > 0.0f ? (float)b.y + 1.0f - o.y : o.y - (float)b.y) * delta.y,
+        (d.z > 0.0f ? (float)b.z + 1.0f - o.z : o.z - (float)b.z) * delta.z,
+    };
+
+    gm_vec3i n = {0, 0, 0};
+    float t = 0.0f;
+    while (t <= max_dist) {
+        fc_blockid id = fc_world_getblock(world, b);
+        if (!fc_istransparent(id)) {
+            r = (fc_raycast){true, b, n, id};
+            return r;
+        }
+
+        if (next.x < next.y && next.x < next.z) {
+            b.x += step.x; t = next.x; next.x += delta.x;
+            n = (gm_vec3i){-step.x, 0, 0};
+        } else if (next.y < next.z) {
+            b.y += step.y; t = next.y; next.y += delta.y;
+            n = (gm_vec3i){0, -step.y, 0};
+        } else {
+            b.z += step.z; t = next.z; next.z += delta.z;
+            n = (gm_vec3i){0, 0, -step.z};
+        }
+    }
+    return r;
 }

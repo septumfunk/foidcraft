@@ -11,16 +11,15 @@ fc_renderer fc_renderer_new(gm_vec2u resolution, float fov, gm_color sky_color) 
         {0}, sky_color,
         gm_framebuffer_alloc(resolution, sky_color),
 
-        gm_camera_perspective(resolution, sky_color, fov, 0.1f, 30.0f),
+        gm_camera_perspective(resolution, sky_color, fov, 0.1f, 100.0f),
 
-        5,
+        2,
         NULL
     };
 }
 
 void fc_render_world(fc_renderer *renderer, const fc_world *world) {
     renderer->debug = (gm_renderinfo){0};
-    int32_t renderhalf = renderer->render_distance / 2;
     gm_vec3i player = fc_player_chunk(world);
     gm_vec3i half = {(int32_t)world->size.x / 2, (int32_t)world->size.y / 2, (int32_t)world->size.z / 2};
     gm_vec3i center = {half.x + player.x, half.y + player.y, half.z + player.z};
@@ -36,9 +35,9 @@ void fc_render_world(fc_renderer *renderer, const fc_world *world) {
         if (!(renderer->passes & p_order[p]))
             continue;
 
-        for (int32_t y = center.y + renderhalf; y >= center.y - renderhalf; --y) {
-            for (int32_t z = center.z - renderhalf; z <= center.z + renderhalf; ++z) {
-                for (int32_t x = center.x - renderhalf; x <= center.x + renderhalf; ++x) {
+        for (int32_t y = center.y + renderer->render_distance; y >= center.y - renderer->render_distance; --y) {
+            for (int32_t z = center.z - renderer->render_distance; z <= center.z + renderer->render_distance; ++z) {
+                for (int32_t x = center.x - renderer->render_distance; x <= center.x + renderer->render_distance; ++x) {
                     if (x < 0 || y < 0 || z < 0 ||
                         x >= (int32_t)world->size.x ||
                         y >= (int32_t)world->size.y ||
@@ -216,6 +215,7 @@ void fc_chunk_meshr(fc_renderer *renderer, const fc_world *world, const fc_chunk
 
                 gm_vec3i pos = {(int32_t)x, -(int32_t)y - 1, (int32_t)z};
                 fc_blockinfo info = fc_blockdata(block);
+
                 if (up != block && fc_istransparent(up))
                     generate_face(&tris, UP, pos, info.color);
                 if (down != block && fc_istransparent(down))
@@ -241,8 +241,8 @@ void fc_chunk_meshr(fc_renderer *renderer, const fc_world *world, const fc_chunk
     }
 
     fc_chunkmesh *m = renderer->chunk_meshes + index;
-    //if (m->tri_c != 0)
-    //    gm_mesh_free(m);
+    if (m->generated)
+        free(m->mesh.tris);
     *m = (fc_chunkmesh) {mesh, true};
 }
 
