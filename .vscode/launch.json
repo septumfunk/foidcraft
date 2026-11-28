@@ -1,0 +1,14 @@
+{
+  "configurations": [
+    {
+      "name": "Debug Tests (LLDB)",
+      "type": "lldb",
+      "request": "launch",
+
+      "cwd": "${workspaceFolder}",
+      "program": "${workspaceFolder}/build/blocked",
+
+      "preLaunchTask": "CMake Build",
+    },
+  ]
+}
