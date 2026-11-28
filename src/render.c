@@ -5,8 +5,8 @@
 #include <assert.h>
 #include <stdlib.h>
 
-bk_renderer bk_renderer_new(gm_vec2u resolution, float fov, gm_color sky_color) {
-    return (bk_renderer) {
+fc_renderer fc_renderer_new(gm_vec2u resolution, float fov, gm_color sky_color) {
+    return (fc_renderer) {
         GM_PASS_OPAQUE | GM_PASS_TRANSPARENT,
         {0}, sky_color,
         gm_framebuffer_alloc(resolution, sky_color),
@@ -18,44 +18,56 @@ bk_renderer bk_renderer_new(gm_vec2u resolution, float fov, gm_color sky_color) 
     };
 }
 
-void bk_render_world(bk_renderer *renderer, const bk_world *world) {
+void fc_render_world(fc_renderer *renderer, const fc_world *world) {
     renderer->debug = (gm_renderinfo){0};
     int32_t renderhalf = renderer->render_distance / 2;
-    gm_vec3i player = bk_player_chunk(world);
+    gm_vec3i player = fc_player_chunk(world);
     gm_vec3i half = {(int32_t)world->size.x / 2, (int32_t)world->size.y / 2, (int32_t)world->size.z / 2};
     gm_vec3i center = {half.x + player.x, half.y + player.y, half.z + player.z};
+    gm_camera_clear(&renderer->main_cam, renderer->sky_color);
 
     gm_transform tf = GM_TRANSFORM_NULL;
-    for (int32_t y = center.y + renderhalf; y >= center.y - renderhalf; --y) {
-        for (int32_t z = center.z - renderhalf; z <= center.z + renderhalf; ++z) {
-            for (int32_t x = center.x - renderhalf; x <= center.x + renderhalf; ++x) {
-                if (x < 0 || y < 0 || z < 0 ||
-                    x >= (int32_t)world->size.x ||
-                    y >= (int32_t)world->size.y ||
-                    z >= (int32_t)world->size.z)
-                    continue;
+    static const gm_renderpass p_order[] = {
+        GM_PASS_OPAQUE,
+        GM_PASS_TRANSPARENT,
+        GM_PASS_WIREFRAME
+    };
+    for (int p = 0; p < (int)(sizeof(p_order) / sizeof(*p_order)); ++p) {
+        if (!(renderer->passes & p_order[p]))
+            continue;
 
-                gm_vec3u cu = {
-                    (uint32_t)x, (uint32_t)y, (uint32_t)z,
-                };
-                tf.position = (gm_vec3) {
-                    (float)(x - half.x) * BK_CHUNK_X,
-                    (float)(y - half.y) * BK_CHUNK_Y,
-                    (float)(z - half.z) * BK_CHUNK_Z
-                };
+        for (int32_t y = center.y + renderhalf; y >= center.y - renderhalf; --y) {
+            for (int32_t z = center.z - renderhalf; z <= center.z + renderhalf; ++z) {
+                for (int32_t x = center.x - renderhalf; x <= center.x + renderhalf; ++x) {
+                    if (x < 0 || y < 0 || z < 0 ||
+                        x >= (int32_t)world->size.x ||
+                        y >= (int32_t)world->size.y ||
+                        z >= (int32_t)world->size.z)
+                        continue;
 
-                bk_chunkmesh *m;
-                size_t i = bk_chunkindex(world, cu);
-                if (!renderer->chunk_meshes || !(m = renderer->chunk_meshes + i)->generated) {
-                    bk_chunk_meshu(renderer, world, cu);
-                    m = renderer->chunk_meshes + i;
+                    gm_vec3u cu = {
+                        (uint32_t)x, (uint32_t)y, (uint32_t)z,
+                    };
+                    tf.position = (gm_vec3) {
+                        (float)(x - half.x) * FC_CHUNK_X,
+                        (float)(half.y - y) * FC_CHUNK_Y,
+                        (float)(z - half.z) * FC_CHUNK_Z
+                    };
+
+                    fc_chunkmesh *m;
+                    size_t i = fc_chunkindex(world, cu);
+                    if (!renderer->chunk_meshes || !(m = renderer->chunk_meshes + i)->generated) {
+                        fc_chunk_meshu(renderer, world, cu);
+                        m = renderer->chunk_meshes + i;
+                    }
+
+                    gm_render_debug(&renderer->main_cam, &m->mesh, &tf, p_order[p], &renderer->debug);
                 }
-
-                gm_render_debug(&renderer->main_cam, &m->mesh, &tf, GM_PASS_OPAQUE, &renderer->debug);
             }
         }
     }
 
+    gm_render_composite(&renderer->main_cam);
     gm_draw_cam(&renderer->fb, &renderer->main_cam, (gm_vec2u){0, 0});
 }
 
@@ -68,8 +80,8 @@ void bk_render_world(bk_renderer *renderer, const bk_world *world) {
 typedef enum {
     UP, DOWN, LEFT, RIGHT,
     FRONT, BACK,
-} bk_blockface;
-static inline void generate_face(gm_tris *tris, bk_blockface face, gm_vec3i pos, gm_color color) {
+} fc_blockface;
+static inline void generate_face(gm_tris *tris, fc_blockface face, gm_vec3i pos, gm_color color) {
     float x0 = (float)pos.x, x1 = x0 + 1.0f;
     float y0 = (float)pos.y, y1 = y0 + 1.0f;
     float z0 = (float)pos.z, z1 = z0 + 1.0f;
@@ -161,37 +173,60 @@ static inline void generate_face(gm_tris *tris, bk_blockface face, gm_vec3i pos,
     }
 }
 
-void bk_chunk_meshr(bk_renderer *renderer, const bk_world *world, const bk_chunkdata chunk, size_t index) {
+static inline fc_blockid fc_block_at(const fc_world *world, gm_vec3u cpos, int32_t x, int32_t y, int32_t z) {
+    gm_vec3i c = {(int32_t)cpos.x, (int32_t)cpos.y, (int32_t)cpos.z};
+    if (x < 0) { --c.x; x += FC_CHUNK_X; } else if (x >= FC_CHUNK_X) { ++c.x; x -= FC_CHUNK_X; }
+    if (y < 0) { --c.y; y += FC_CHUNK_Y; } else if (y >= FC_CHUNK_Y) { ++c.y; y -= FC_CHUNK_Y; }
+    if (z < 0) { --c.z; z += FC_CHUNK_Z; } else if (z >= FC_CHUNK_Z) { ++c.z; z -= FC_CHUNK_Z; }
+
+    if (c.x < 0 || c.y < 0 || c.z < 0 ||
+        c.x >= (int32_t)world->size.x ||
+        c.y >= (int32_t)world->size.y ||
+        c.z >= (int32_t)world->size.z
+    ) return FC_BLOCK_AIR;
+
+    fc_chunkdata chunk = fc_getchunku(world, (gm_vec3u){(uint32_t)c.x, (uint32_t)c.y, (uint32_t)c.z});
+    return fc_chunk_getblock(chunk, (gm_vec3u){(uint32_t)x, (uint32_t)y, (uint32_t)z});
+}
+void fc_chunk_meshr(fc_renderer *renderer, const fc_world *world, const fc_chunkdata chunk, size_t index) {
     gm_tris tris = gm_tris_new();
-    for (int32_t y = BK_CHUNK_Y - 1; y >= 0; --y) {
-        for (uint32_t z = 0; z < BK_CHUNK_Z; ++z) {
-            for (uint32_t x = 0; x < BK_CHUNK_X; ++x) {
+    // recover chunk position
+    gm_vec3u cpos = {
+        (uint32_t)(index % world->size.x),
+        (uint32_t)(index / ((size_t)world->size.x * world->size.z)),
+        (uint32_t)(index / world->size.x % world->size.z),
+    };
+
+    for (int32_t y = FC_CHUNK_Y - 1; y >= 0; --y) {
+        for (uint32_t z = 0; z < FC_CHUNK_Z; ++z) {
+            for (uint32_t x = 0; x < FC_CHUNK_X; ++x) {
                 uint32_t yy = (uint32_t)y;
-                bk_blockid block = bk_chunk_getblock(chunk, (gm_vec3u){x, yy, z});
+                fc_blockid block = fc_chunk_getblock(chunk, (gm_vec3u){x, yy, z});
                 if (block == 0) continue;
 
-                bk_blockid up = (y == 0) ? BK_BLOCK_AIR : bk_chunk_getblock(chunk, (gm_vec3u){x, yy - 1, z});
-                bk_blockid down = (y == BK_CHUNK_Y - 1) ? BK_BLOCK_AIR : bk_chunk_getblock(chunk, (gm_vec3u){x, yy + 1, z});
+                int32_t ix = (int32_t)x, iz = (int32_t)z;
+                fc_blockid up = fc_block_at(world, cpos, ix, y - 1, iz);
+                fc_blockid down = fc_block_at(world, cpos, ix, y + 1, iz);
 
-                bk_blockid left = (x == 0) ? BK_BLOCK_AIR : bk_chunk_getblock(chunk, (gm_vec3u){x - 1, yy, z});
-                bk_blockid right = (x == BK_CHUNK_X - 1) ? BK_BLOCK_AIR : bk_chunk_getblock(chunk, (gm_vec3u){x + 1, yy, z});
+                fc_blockid left = fc_block_at(world, cpos, ix - 1, y, iz);
+                fc_blockid right = fc_block_at(world, cpos, ix + 1, y, iz);
 
-                bk_blockid front = (z == BK_CHUNK_Z - 1) ? BK_BLOCK_AIR : bk_chunk_getblock(chunk, (gm_vec3u){x, yy, z + 1});
-                bk_blockid back = (z == 0) ? BK_BLOCK_AIR : bk_chunk_getblock(chunk, (gm_vec3u){x, yy, z - 1});
+                fc_blockid front = fc_block_at(world, cpos, ix, y, iz + 1);
+                fc_blockid back = fc_block_at(world, cpos, ix, y, iz - 1);
 
-                gm_vec3i pos = {(int32_t)x, BK_CHUNK_Y - 1 - (int32_t)y, (int32_t)z};
-                bk_blockinfo info = bk_blockdata(block);
-                if (up != block && bk_istransparent(up))
+                gm_vec3i pos = {(int32_t)x, -(int32_t)y - 1, (int32_t)z};
+                fc_blockinfo info = fc_blockdata(block);
+                if (up != block && fc_istransparent(up))
                     generate_face(&tris, UP, pos, info.color);
-                if (down != block && bk_istransparent(down))
+                if (down != block && fc_istransparent(down))
                     generate_face(&tris, DOWN, pos, info.color);
-                if (left != block && bk_istransparent(left))
+                if (left != block && fc_istransparent(left))
                     generate_face(&tris, LEFT, pos, info.color);
-                if (right != block && bk_istransparent(right))
+                if (right != block && fc_istransparent(right))
                     generate_face(&tris, RIGHT, pos, info.color);
-                if (front != block && bk_istransparent(front))
+                if (front != block && fc_istransparent(front))
                     generate_face(&tris, FRONT, pos, info.color);
-                if (back != block && bk_istransparent(back))
+                if (back != block && fc_istransparent(back))
                     generate_face(&tris, BACK, pos, info.color);
             }
         }
@@ -201,23 +236,23 @@ void bk_chunk_meshr(bk_renderer *renderer, const bk_world *world, const bk_chunk
     gm_tris_free(&tris);
 
     if (!renderer->chunk_meshes) {
-        renderer->chunk_meshes = calloc(world->size.x * world->size.y * world->size.z, sizeof(bk_chunkmesh));
+        renderer->chunk_meshes = calloc(world->size.x * world->size.y * world->size.z, sizeof(fc_chunkmesh));
         assert(renderer->chunk_meshes);
     }
 
-    bk_chunkmesh *m = renderer->chunk_meshes + index;
+    fc_chunkmesh *m = renderer->chunk_meshes + index;
     //if (m->tri_c != 0)
     //    gm_mesh_free(m);
-    *m = (bk_chunkmesh) {mesh, true};
+    *m = (fc_chunkmesh) {mesh, true};
 }
 
-void bk_chunk_meshu(bk_renderer *renderer, const bk_world *world, gm_vec3u position) {
-    bk_chunkdata chunk = bk_getchunku(world, position);
-    size_t index = bk_chunkindex(world, position);
+void fc_chunk_meshu(fc_renderer *renderer, const fc_world *world, gm_vec3u position) {
+    fc_chunkdata chunk = fc_getchunku(world, position);
+    size_t index = fc_chunkindex(world, position);
     assert(chunk);
 
-    bk_chunk_meshr(renderer, world, chunk, index);
+    fc_chunk_meshr(renderer, world, chunk, index);
 }
-void bk_chunk_mesh(bk_renderer *renderer, const bk_world *world, gm_vec3i position) {
-    bk_chunk_meshu(renderer, world, bk_tovecu(world, position));
+void fc_chunk_mesh(fc_renderer *renderer, const fc_world *world, gm_vec3i position) {
+    fc_chunk_meshu(renderer, world, fc_tovecu(world, position));
 }

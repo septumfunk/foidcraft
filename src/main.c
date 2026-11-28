@@ -12,7 +12,7 @@
 #define HEIGHT     240
 #define SCALE      4
 
-static bk_renderer renderer;
+static fc_renderer renderer;
 static Texture2D FB_TEX;
 static uint32_t fps_sample[FPS_SAMPLE] = {0};
 static uint32_t fps_index = 0;
@@ -24,7 +24,7 @@ static void init_framebuffer(gm_vec2u size, gm_color fill) {
     InitWindow(WIDTH * SCALE, HEIGHT * SCALE, "Gamma (Raylib)");
     if (FPS > 0) SetTargetFPS(FPS);
 
-    renderer = bk_renderer_new(size, 90, fill);
+    renderer = fc_renderer_new(size, 90, fill);
     Image img = {
         .data = renderer.fb.pixels,
         .width = (int)size.x,
@@ -49,7 +49,7 @@ static void draw_framebuffer(void) {
 
 int main(void) {
     init_framebuffer((gm_vec2u){WIDTH, HEIGHT}, GM_LIGHTBLUE);
-    bk_world world = bk_world_generate(BK_BLOCK_DIRT, (gm_vec3u){BK_WORLD_X, BK_WORLD_Y, BK_WORLD_Z});
+    fc_world world = fc_world_generate((gm_vec3u){FC_WORLD_X, FC_WORLD_Y, FC_WORLD_Z});
     renderer.main_cam.transform.parent = &world.player.tf;
 
     while (!WindowShouldClose()) {
@@ -68,22 +68,22 @@ int main(void) {
         gm_transform_move(&world.player.tf, move);
 
         if (IsKeyPressed(KEY_ONE))
-            renderer.main_cam.passes ^= GM_PASS_OPAQUE;
+            renderer.passes ^= GM_PASS_OPAQUE;
         if (IsKeyPressed(KEY_TWO))
-            renderer.main_cam.passes ^= GM_PASS_TRANSPARENT;
+            renderer.passes ^= GM_PASS_TRANSPARENT;
         if (IsKeyPressed(KEY_THREE))
-            renderer.main_cam.passes ^= GM_PASS_WIREFRAME;
+            renderer.passes ^= GM_PASS_WIREFRAME;
 
         memset(passes, 0, sizeof(passes));
         memcpy(passes, "PASS: ", 6);
-        if (renderer.main_cam.passes & GM_PASS_OPAQUE)
+        if (renderer.passes & GM_PASS_OPAQUE)
             strcat(passes, " OPAQUE");
-        if (renderer.main_cam.passes & GM_PASS_TRANSPARENT)
+        if (renderer.passes & GM_PASS_TRANSPARENT)
             strcat(passes, " TRANS");
-        if (renderer.main_cam.passes & GM_PASS_WIREFRAME)
+        if (renderer.passes & GM_PASS_WIREFRAME)
             strcat(passes, " WIRE");
 
-        bk_render_world(&renderer, &world);
+        fc_render_world(&renderer, &world);
         memset(debug_text, 0, sizeof(debug_text));
         snprintf(debug_text, sizeof(debug_text), "Tri: %lu\nVert: %lu\nTrans: %lu", 
             renderer.debug.tris_accum, renderer.debug.verts_accum, renderer.debug.transparent_accum
