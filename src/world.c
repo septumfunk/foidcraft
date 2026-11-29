@@ -3,7 +3,7 @@
 #include <time.h>
 
 const fc_blockinfo FC_BLOCKDATA[FC_BLOCK_COUNT] = {
-#define BLOCK(name, string, ...) {FC_BLOCK_##name, string, __VA_ARGS__},
+#define BLOCK(name, string, light, ...) {FC_BLOCK_##name, string, __VA_ARGS__, light},
 #include "block.def"
 #undef BLOCK
 };
@@ -21,7 +21,7 @@ fc_chunkdata fc_chunk_new(fc_blockid fill) {
     assert(chunk);
 
     for (size_t i = 0; i < count; ++i)
-        chunk[i] = fill;
+        chunk[i] = (fc_block){fill, fc_blockdata(fill).emit};
 
     return chunk;
 }
@@ -36,7 +36,8 @@ fc_world fc_world_generate(gm_vec3u size) {
 
     fc_world world = {
         .chunks = calloc(count, sizeof *world.chunks),
-        .size = size
+        .size = size,
+        .global_light = 12,
     };
 
     assert(world.chunks);
@@ -63,11 +64,11 @@ fc_world fc_world_generate(gm_vec3u size) {
 
                     for (uint32_t z = 0; z < FC_CHUNK_Z; ++z) {
                         for (uint32_t x = 0; x < FC_CHUNK_X; ++x) {
-                            fc_chunk_setblock(chunk, (gm_vec3u){x, 0, z}, FC_BLOCK_GRASS);
+                            fc_chunk_setblock(chunk, (gm_vec3u){x, 0, z}, fc_makeblock(FC_BLOCK_GRASS));
 
                             for (uint32_t y = 1; y <= 2; ++y) {
                                 fc_chunk_setblock(chunk, (gm_vec3u){x, y, z},
-                                    FC_BLOCK_DIRT);
+                                    fc_makeblock(FC_BLOCK_DIRT));
                             }
 
                             if (water) {
@@ -77,8 +78,8 @@ fc_world fc_world_generate(gm_vec3u size) {
                                 if (t < 1.0f) {
                                     uint32_t d = (uint32_t)ceilf(depth * (1.0f - t));
                                     for (uint32_t y = 0; y < d; ++y)
-                                        fc_chunk_setblock(chunk, (gm_vec3u){x, y, z}, FC_BLOCK_WATER);
-                                    fc_chunk_setblock(chunk, (gm_vec3u){x, d, z}, FC_BLOCK_DIRT);
+                                        fc_chunk_setblock(chunk, (gm_vec3u){x, y, z}, fc_makeblock(FC_BLOCK_WATER));
+                                    fc_chunk_setblock(chunk, (gm_vec3u){x, d, z}, fc_makeblock(FC_BLOCK_DIRT));
                                 }
                             }
                         }
@@ -113,7 +114,7 @@ fc_raycast fc_world_raycast(const fc_world *world, gm_vec3 o, gm_vec3 d, float m
     gm_vec3i n = {0, 0, 0};
     float t = 0.0f;
     while (t <= max_dist) {
-        fc_blockid id = fc_world_getblock(world, b);
+        fc_blockid id = fc_world_getblock(world, b).id;
         if (!fc_istransparent(id)) {
             r = (fc_raycast){true, b, n, id};
             return r;

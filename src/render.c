@@ -18,6 +18,51 @@ fc_renderer fc_renderer_new(gm_vec2u resolution, float fov, gm_color sky_color) 
     };
 }
 
+// light 0..1 at a world block; MUST return 0 for solid blocks and unloaded chunks
+static inline float fc_light_at(const fc_world *world, const int32_t b[3]) {
+    return (float)fc_world_getblock(world, (gm_vec3i){ b[0], b[1], b[2] }).light / 15.0f;
+}
+
+static const float fc_face_shade[3][2] = {
+    { 0.6f, 0.6f }, // -x, +x
+    { 0.5f, 1.0f }, // -y, +y
+    { 0.8f, 0.8f }, // -z, +z
+};
+static gm_color fc_flat_light_shader(gm_color color, gm_vec3 f_pos, void *ud) {
+    const fc_world *world = ud;
+    float p[3] = { f_pos.x, f_pos.y, f_pos.z };
+
+    int axis = 0;
+    float best = 1.0f;
+    for (int i = 0; i < 3; ++i) {
+        float d = fabsf(p[i] - roundf(p[i]));
+        if (d < best) {
+            best = d;
+            axis = i;
+        }
+    }
+
+    int32_t b[3] = {
+        (int32_t)floorf(p[0]),
+        (int32_t)floorf(p[1]),
+        (int32_t)floorf(p[2]),
+    };
+
+    b[axis] = (int32_t)roundf(p[axis]);
+    float l_hi = fc_light_at(world, b);
+    b[axis] -= 1;
+    float l_lo = fc_light_at(world, b);
+
+    float base = (float)world->global_light / 15.0f;
+
+    float light = fminf(1.0f, fmaxf(fmaxf(l_hi, l_lo), base) * fc_face_shade[axis][l_hi >= l_lo]);
+
+    color.r = (uint8_t)((float)color.r * light);
+    color.g = (uint8_t)((float)color.g * light);
+    color.b = (uint8_t)((float)color.b * light);
+    return color;
+}
+
 void fc_render_world(fc_renderer *renderer, const fc_world *world) {
     renderer->debug = (gm_renderinfo){0};
     gm_vec3i player = fc_player_chunk(world);
@@ -60,7 +105,12 @@ void fc_render_world(fc_renderer *renderer, const fc_world *world) {
                         m = renderer->chunk_meshes + i;
                     }
 
-                    gm_render_debug(&renderer->main_cam, &m->mesh, &tf, p_order[p], &renderer->debug);
+                    gm_render_debug(
+                        &renderer->main_cam, &m->mesh, &tf, p_order[p], &renderer->debug,
+                        (gm_shadercall[]){
+                            {fc_flat_light_shader, (void *)world}
+                        }, 1
+                    );
                 }
             }
         }
@@ -185,7 +235,7 @@ static inline fc_blockid fc_block_at(const fc_world *world, gm_vec3u cpos, int32
     ) return FC_BLOCK_AIR;
 
     fc_chunkdata chunk = fc_getchunku(world, (gm_vec3u){(uint32_t)c.x, (uint32_t)c.y, (uint32_t)c.z});
-    return fc_chunk_getblock(chunk, (gm_vec3u){(uint32_t)x, (uint32_t)y, (uint32_t)z});
+    return fc_chunk_getblock(chunk, (gm_vec3u){(uint32_t)x, (uint32_t)y, (uint32_t)z}).id;
 }
 void fc_chunk_meshr(fc_renderer *renderer, const fc_world *world, const fc_chunkdata chunk, size_t index) {
     gm_tris tris = gm_tris_new();
@@ -200,7 +250,7 @@ void fc_chunk_meshr(fc_renderer *renderer, const fc_world *world, const fc_chunk
         for (uint32_t z = 0; z < FC_CHUNK_Z; ++z) {
             for (uint32_t x = 0; x < FC_CHUNK_X; ++x) {
                 uint32_t yy = (uint32_t)y;
-                fc_blockid block = fc_chunk_getblock(chunk, (gm_vec3u){x, yy, z});
+                fc_blockid block = fc_chunk_getblock(chunk, (gm_vec3u){x, yy, z}).id;
                 if (block == 0) continue;
 
                 int32_t ix = (int32_t)x, iz = (int32_t)z;

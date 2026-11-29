@@ -1,10 +1,13 @@
-BLOCK(AIR   , "Air"   , {0  , 0  , 0  , 0  })\
-BLOCK(GLASS , "Glass" , {180, 180, 180, 85 })\
-BLOCK(GRASS , "Grass" , {95 , 155, 95 , 255})\
-BLOCK(STONE , "Stone" , {151, 157, 166, 255})\
-BLOCK(DIRT  , "Dirt"  , {125, 100, 85 , 255})\
-BLOCK(WATER , "Water" , {85 , 85 , 255, 85 })\
-BLOCK(RED   , "Red"   , {255, 85 , 85 , 255})\
-BLOCK(BLUE  , "Blue"  , {85 , 85 , 255, 255})\
-BLOCK(YELLOW, "Yellow", {200, 200, 100, 255})\
-BLOCK(PURPLE, "Purple", {175, 85 , 175, 255})
+BLOCK(AIR   , "Air"   , 0 , {0  , 0  , 0  , 0  })\
+BLOCK(GLASS , "Glass" , 0 , {180, 180, 180, 85 })\
+BLOCK(GRASS , "Grass" , 0 , {95 , 155, 95 , 255})\
+BLOCK(STONE , "Stone" , 0 , {151, 157, 166, 255})\
+BLOCK(DIRT  , "Dirt"  , 0 , {125, 100, 85 , 255})\
+BLOCK(WATER , "Water" , 0 , {85 , 85 , 255, 85 })\
+BLOCK(RED   , "Red"   , 0 , {255, 85 , 85 , 255})\
+BLOCK(BLUE  , "Blue"  , 0 , {85 , 85 , 255, 255})\
+BLOCK(YELLOW, "Yellow", 0 , {200, 200, 100, 255})\
+BLOCK(PURPLE, "Purple", 0 , {175, 85 , 175, 255})\
+BLOCK(LIGHT , "Light" , 12, {225, 225, 175, 255})\
+BLOCK(BLIGHT, "Bright", 30, {225, 225, 175, 255})\
+BLOCK(SLIGHT, "Holy" ,  255, {225, 225, 175, 255})

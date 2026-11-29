@@ -11,6 +11,8 @@
 #include "ini_parser.h"
 
 #define FPS_SAMPLE 16
+// 5 minutes
+#define DAY_LENGTH (1 * 60.0f)
 
 typedef struct {
     uint32_t fps_target;
@@ -23,13 +25,19 @@ static fc_config config;
 static fc_blockid place_block = FC_BLOCK_RED;
 static fc_renderer renderer;
 static Texture2D FB_TEX;
+
 static uint32_t fps_sample[FPS_SAMPLE] = {0};
 static uint32_t fps_index = 0;
+
 static char fps_text[16] = {0};
 static char passes[64] = {0};
 static char debug_text[64] = {0};
 static char coord_text[64] = {0};
+
 static fc_blockid looking = FC_BLOCK_AIR;
+static float time = 0.3f;
+
+
 static void init_framebuffer(gm_vec2u size, gm_color fill) {
     InitWindow((int)(config.resolution.x * config.scale), (int)(config.resolution.y * config.scale), "Foidcraft Lite");
     if (config.fps_target > 0)
@@ -138,6 +146,119 @@ void display_hud(fc_world *world) {
         strcat(passes, " WIRE");
 }
 
+typedef struct {
+    gm_vec3i pos;
+    uint8_t light;
+} fc_lightnode;
+
+typedef struct {
+    fc_lightnode *items;
+    size_t head, tail, cap;
+} fc_lightq;
+
+static void fc_lightq_push(fc_lightq *q, gm_vec3i pos, uint8_t light) {
+    if (q->tail == q->cap) {
+        q->cap = q->cap ? q->cap * 2 : 1024;
+        q->items = realloc(q->items, q->cap * sizeof(fc_lightnode));
+    }
+    q->items[q->tail++] = (fc_lightnode){ pos, light };
+}
+static bool fc_lightq_pop(fc_lightq *q, fc_lightnode *out) {
+    if (q->head == q->tail)
+        return false;
+    *out = q->items[q->head++];
+    return true;
+}
+
+static const gm_vec3i fc_dirs[6] = {
+    {-1, 0, 0}, {1, 0, 0},
+    {0, -1, 0}, {0, 1, 0},
+    {0, 0, -1}, {0, 0, 1},
+};
+#define FC_DIR_DOWN 2
+
+static void fc_light_spread(fc_world *world, fc_lightq *q) {
+    fc_lightnode node;
+    while (fc_lightq_pop(q, &node)) {
+        uint8_t light = fc_world_getblock(world, node.pos).light;
+        if (light == 0)
+            continue;
+
+        for (int d = 0; d < 6; ++d) {
+            gm_vec3i n = {
+                node.pos.x + fc_dirs[d].x,
+                node.pos.y + fc_dirs[d].y,
+                node.pos.z + fc_dirs[d].z,
+            };
+            fc_block b = fc_world_getblock(world, n);
+            if (!fc_istransparent(b.id))
+                continue;
+
+            uint8_t nl = (d == FC_DIR_DOWN && light == 15) ? 15 : light - 1;
+            if (b.light < nl) {
+                b.light = nl;
+                fc_world_setblock(world, n, b);
+                fc_lightq_push(q, n, nl);
+            }
+        }
+    }
+}
+
+static void fc_light_remove(fc_world *world, fc_lightq *rem, fc_lightq *add) {
+    fc_lightnode node;
+    while (fc_lightq_pop(rem, &node)) {
+        for (int d = 0; d < 6; ++d) {
+            gm_vec3i n = {
+                node.pos.x + fc_dirs[d].x,
+                node.pos.y + fc_dirs[d].y,
+                node.pos.z + fc_dirs[d].z,
+            };
+            fc_block b = fc_world_getblock(world, n);
+            uint8_t nl = b.light;
+            if (nl == 0)
+                continue;
+
+            if (nl < node.light || (d == FC_DIR_DOWN && node.light == 15 && nl == 15)) {
+                b.light = 0;
+                fc_world_setblock(world, n, b);
+                fc_lightq_push(rem, n, nl);
+            } else {
+                fc_lightq_push(add, n, nl);
+            }
+        }
+    }
+}
+
+void fc_light_update(fc_world *world, gm_vec3i pos, uint8_t old) {
+    fc_lightq rem = {0}, add = {0};
+
+    fc_block b = fc_world_getblock(world, pos);
+    if (old > 0) {
+        b.light = 0;
+        fc_world_setblock(world, pos, b);
+        fc_lightq_push(&rem, pos, old);
+        fc_light_remove(world, &rem, &add);
+    }
+
+    uint8_t emit = fc_blockdata(b.id).emit;
+    if (emit > 0) {
+        b.light = emit;
+        fc_world_setblock(world, pos, b);
+        fc_lightq_push(&add, pos, emit);
+    }
+    if (fc_istransparent(b.id)) {
+        for (int d = 0; d < 6; ++d) {
+            gm_vec3i n = { pos.x + fc_dirs[d].x, pos.y + fc_dirs[d].y, pos.z + fc_dirs[d].z };
+            if (fc_world_getblock(world, n).light > 0)
+                fc_lightq_push(&add, n, 0);
+        }
+    }
+
+    fc_light_spread(world, &add);
+    free(rem.items);
+    free(add.items);
+}
+
 void block_selection(fc_world *world) {
     int action = IsMouseButtonPressed(MOUSE_RIGHT_BUTTON) - IsMouseButtonPressed(MOUSE_LEFT_BUTTON);
     gm_vec3 o = gm_transform_point(GM_VEC3_NULL, &renderer.main_cam.transform);
@@ -173,20 +294,22 @@ void block_selection(fc_world *world) {
             if (action == -1) {
                 replace = FC_BLOCK_AIR;
                 for (size_t i = 0; i < sizeof(neighbors) / sizeof(*neighbors); ++i) {
-                    fc_blockid here = fc_world_getblock(world, neighbors[i]);
+                    fc_blockid here = fc_world_getblock(world, neighbors[i]).id;
                     if (here == FC_BLOCK_WATER)
                         replace = FC_BLOCK_WATER;
                 }
             }
 
-            fc_world_setblock(world, to_mod, replace);
+            uint8_t ol = fc_world_getblock(world, to_mod).light;
+            fc_world_setblock(world, to_mod, fc_makeblock(replace));
+            fc_light_update(world, to_mod, ol);
 
             gm_vec3i my_chunk = fc_block_chunk(to_mod);
             fc_chunk_mesh(&renderer, world, my_chunk);
 
             for (size_t i = 0; i < sizeof(neighbors) / sizeof(*neighbors); ++i) {
                 gm_vec3i neighbor_chunk = fc_block_chunk(neighbors[i]);
-                fc_blockid here = fc_world_getblock(world, neighbors[i]);
+                fc_blockid here = fc_world_getblock(world, neighbors[i]).id;
                 if (here == FC_BLOCK_WATER)
                     replace = FC_BLOCK_WATER;
 
@@ -281,8 +404,11 @@ bool load_config(void) {
 
 int main(void) {
     if (!load_config()) return -1;
+
     init_framebuffer(config.resolution, GM_LIGHTBLUE);
     fc_world world = fc_world_generate((gm_vec3u){FC_WORLD_X, FC_WORLD_Y, FC_WORLD_Z});
+    world.global_light = 3;
+
     renderer.main_cam.transform.parent = &world.player.tf;
     renderer.main_cam.transform.position.y = 1.75f;
     renderer.render_distance = 4;
@@ -326,6 +452,19 @@ int main(void) {
             if (place_block == FC_BLOCK_COUNT)
                 place_block = 1;
         }
+
+        time += GetFrameTime() / DAY_LENGTH;
+        if (time >= 1.0f)
+            time -= 1.0f;
+        float sun = 0.5f - 0.5f * cosf(time * 2.0f * (float)M_PI);
+
+        world.global_light = (uint8_t)roundf(3.0f + 9.0f * sun);
+        renderer.sky_color = (gm_color){
+            (uint8_t)(GM_LIGHTBLUE.r * GM_CLAMP(sun, 0.2f, 1.0f)),
+            (uint8_t)(GM_LIGHTBLUE.g * GM_CLAMP(sun, 0.2f, 1.0f)),
+            (uint8_t)(GM_LIGHTBLUE.b * GM_CLAMP(sun, 0.2f, 1.0f)),
+            255
+        };
 
         fc_render_world(&renderer, &world);
         display_hud(&world);
