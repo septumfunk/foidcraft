@@ -11,8 +11,8 @@
 #include "ini_parser.h"
 
 #define FPS_SAMPLE 16
-// 5 minutes
-#define DAY_LENGTH (1 * 60.0f)
+// 8 minutes
+#define DAY_LENGTH (8 * 60.0f)
 
 typedef struct {
     uint32_t fps_target;
