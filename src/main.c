@@ -419,8 +419,18 @@ int main(void) {
     renderer.main_cam.filters.depth_shade.strength = 0.3f;
 
     DisableCursor();
+    InitAudioDevice();
+
+    Music music = {0};
+
+    if (FileExists("music.mp3")) {
+        music = LoadMusicStream("music.mp3");
+        PlayMusicStream(music);
+    }
 
     while (!WindowShouldClose()) {
+        if (music.ctxData)
+            UpdateMusicStream(music);
         move(&world);
         block_selection(&world);
 
@@ -470,6 +480,8 @@ int main(void) {
         display_hud(&world);
         draw_framebuffer();
     }
+    UnloadMusicStream(music);
+    CloseAudioDevice();
 
     return 0;
 }
