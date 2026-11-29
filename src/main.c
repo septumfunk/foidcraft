@@ -133,7 +133,7 @@ void display_hud(fc_world *world) {
     uint32_t total = 0;
     for (uint32_t i = 0; i < fps_index; ++i)
         total += fps_sample[i];
-    snprintf(fps_text, sizeof(fps_text), "%u", total / fps_index);
+    snprintf(fps_text, sizeof(fps_text), "%u", fps_index ? total / fps_index : 0);
     if (fps_index != FPS_SAMPLE - 1) ++fps_index;
 
     memset(passes, 0, sizeof(passes));

@@ -35,7 +35,7 @@ static gm_color fc_flat_light_shader(gm_color color, gm_vec3 f_pos, void *ud) {
     int axis = 0;
     float best = 1.0f;
     for (int i = 0; i < 3; ++i) {
-        float d = fabsf(p[i] - roundf(p[i]));
+        float d = fabsf(p[i] - rintf(p[i]));
         if (d < best) {
             best = d;
             axis = i;

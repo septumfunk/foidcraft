@@ -57,3 +57,7 @@ if (ENABLE_SANITIZERS)
   target_compile_options(gamma PRIVATE ${SANITIZER_COMPILE_FLAGS})
   target_compile_options(gamma_test PRIVATE ${SANITIZER_COMPILE_FLAGS})
 endif()
+
+if (CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+  set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -march=native -fno-math-errno")
+endif()
