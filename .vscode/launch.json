@@ -13,5 +13,18 @@
 
       "preLaunchTask": "CMake Build",
     },
+    {
+      "name": "Debug (Windows)",
+      "type": "lldb",
+      "request": "launch",
+
+      "cwd": "${workspaceFolder}",
+      "program": "${workspaceFolder}/build/foidcraft.exe",
+      "env": {
+        "OS_ACTIVITY_MODE": "disable",
+      },
+
+      "preLaunchTask": "CMake Build",
+    },
   ]
 }

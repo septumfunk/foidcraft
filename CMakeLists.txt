@@ -19,16 +19,25 @@ add_executable(${PROJECT_NAME}
 )
 target_include_directories(${PROJECT_NAME} PUBLIC ${ROOT}/include)
 target_compile_options(${PROJECT_NAME} PRIVATE
-  -Wall -Wextra -Werror
-  -Wpedantic -Wconversion -Wuninitialized
-  -Wsign-conversion -Wnull-dereference
+  -Wall
+  -Wextra
+  -Wpedantic
+  -Werror
+  -Wconversion
+  -Wsign-conversion
+  -Wshadow
+  -Wstrict-prototypes
+  -Wmissing-prototypes
+  -Wformat=2
+  -Wundef
+  -Wnull-dereference
   $<$<CONFIG:Release>:-O3>
 )
 set_target_properties(${PROJECT_NAME} PROPERTIES
   MACOSX_BUNDLE TRUE
   MACOSX_BUNDLE_GUI_IDENTIFIER "com.septumfunk.foidcraft"
 )
-target_compile_definitions(${PROJECT_NAME} PRIVATE _USE_MATH_DEFINES)
+add_compile_definitions(_USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
 
 # -- Fetch Dependencies
 
@@ -67,6 +76,10 @@ FetchContent_Declare(
   EXCLUDE_FROM_ALL
 )
 FetchContent_MakeAvailable(SDL3)
+
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(SDLTTF_HARFBUZZ OFF CACHE BOOL "" FORCE)
+set(SDLTTF_WERROR OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
   SDL3_ttf
   GIT_REPOSITORY https://github.com/libsdl-org/SDL_ttf.git
@@ -94,5 +107,5 @@ if (ENABLE_SANITIZERS)
 endif()
 
 if (CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
-  set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -march=x86-64-v3 -mtune=generic -fno-math-errno")
+  set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -march=x86-64 -mtune=generic -fno-math-errno")
 endif()

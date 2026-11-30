@@ -31,7 +31,7 @@ typedef struct {
     float day_time;
 } fc_game;
 
-fc_config fc_game_config(void) {
+static fc_config fc_game_config(void) {
     // defaults
     fc_config config = {
         .loaded = true,
@@ -112,7 +112,7 @@ fc_config fc_game_config(void) {
     return config;
 }
 
-bool fc_game_create(fc_game *out) {
+static bool fc_game_create(fc_game *out) {
     fc_config conf = fc_game_config();
     if (!conf.loaded) return false;
 
@@ -146,7 +146,7 @@ bool fc_game_create(fc_game *out) {
     return true;
 }
 
-void fc_game_run(fc_game *game) {
+static void fc_game_run(fc_game *game) {
     uint64_t now = SDL_GetPerformanceCounter();
     uint64_t last = 0;
     while (game->ren.open) {
@@ -187,7 +187,7 @@ void fc_game_run(fc_game *game) {
     }
 }
 
-void fc_game_cleanup(fc_game *game) {
+static void fc_game_cleanup(fc_game *game) {
     fc_renderer_close(&game->ren);
     fc_world_free(&game->world);
 }

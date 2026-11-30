@@ -241,7 +241,7 @@ static inline fc_blockid fc_block_at(const fc_world *world, gm_vec3u cpos, int32
     fc_chunkdata chunk = fc_getchunku(world, (gm_vec3u){(uint32_t)c.x, (uint32_t)c.y, (uint32_t)c.z});
     return fc_chunk_getblock(chunk, (gm_vec3u){(uint32_t)x, (uint32_t)y, (uint32_t)z}).id;
 }
-void fc_chunk_meshr(fc_world *world, const fc_chunkdata chunk, size_t index) {
+static void fc_chunk_meshr(fc_world *world, const fc_chunkdata chunk, size_t index) {
     gm_tris tris = gm_tris_new();
     // recover chunk position
     gm_vec3u cpos = {

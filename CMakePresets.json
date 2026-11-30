@@ -16,6 +16,16 @@
       }
     },
     {
+      "name": "release-clang",
+      "displayName": "Release (Clang)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "clang"
+      }
+    },
+    {
       "name": "debug-desktop",
       "displayName": "Debug (Desktop)",
       "generator": "Ninja",
@@ -29,6 +39,10 @@
     {
       "name": "release-desktop",
       "configurePreset": "release-desktop"
+    },
+    {
+      "name": "release-clang",
+      "configurePreset": "release-clang"
     },
     {
       "name": "debug-desktop",

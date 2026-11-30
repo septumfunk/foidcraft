@@ -54,8 +54,14 @@ static inline fc_error fc_err(fc_errkind kind, sf_str specific) {
 #define EXPECTED_E fc_error
 #include <sf/containers/expected.h>
 
-void fc_log(FILE *stream, const char *format, ...);
-void fc_log_err(FILE *stream, const char *format, ...);
+#if defined(__GNUC__) || defined(__clang__)
+    #define FC_PRINTF_FORMAT(fmt, args) \
+        __attribute__((format(printf, fmt, args)))
+#else
+    #define FC_PRINTF_FORMAT(fmt, args)
+#endif
+void fc_log(FILE *stream, const char *format, ...) FC_PRINTF_FORMAT(2, 3);
+void fc_log_err(FILE *stream, const char *format, ...) FC_PRINTF_FORMAT(2, 3);
 
 static inline void fc_err_print(FILE *stream, fc_error error) {
     fprintf(stream, ERR_FORMAT, fc_err_name(error), fc_err_string(error));

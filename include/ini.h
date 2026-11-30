@@ -24,7 +24,7 @@ extern "C" {
 #define INI_MAX_LINE_LENGTH 256
 #endif
 
-#ifdef INI_ENABLE_CASE_SENSITIVITY
+#if defined(INI_ENABLE_CASE_SENSITIVITY) || defined(_WIN32)
 #define STRCOMPARE(x, y) strcmp(x, y)
 #else
 #define STRCOMPARE(x, y) strcasecmp(x, y)

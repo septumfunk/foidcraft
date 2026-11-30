@@ -242,7 +242,7 @@ void fc_renderer_update(fc_renderer *ren) {
     }
 }
 
-void fc_render_world(fc_renderer *ren, fc_world *world, gm_camera *cam) {
+static void fc_render_world(fc_renderer *ren, fc_world *world, gm_camera *cam) {
     ren->raster.debug = (gm_renderinfo){0};
     gm_vec3i player = fc_player_chunk(world);
     gm_vec3i half = {(int32_t)world->size.x / 2, (int32_t)world->size.y / 2, (int32_t)world->size.z / 2};
@@ -321,6 +321,21 @@ void fc_render_world(fc_renderer *ren, fc_world *world, gm_camera *cam) {
     gm_draw_cam(&ren->raster.fb, cam, (gm_vec2u){0, 0});
 }
 
+static inline char *fc_strndup(const char *str, size_t len) {
+    size_t n = 0;
+
+    while (n < len && str[n] != '\0')
+        ++n;
+
+    char *copy = malloc(n + 1);
+    if (!copy)
+        return NULL;
+
+    memcpy(copy, str, n);
+    copy[n] = '\0';
+
+    return copy;
+}
 void fc_draw_text(
     fc_renderer *ren,
     TTF_Font *font,
@@ -333,7 +348,7 @@ void fc_draw_text(
     const char *end;
 
     while ((end = strchr(start, '\n')) != NULL) {
-        char *line = strndup(start, (size_t)(end - start));
+        char *line = fc_strndup(start, (size_t)(end - start));
         SDL_Surface *surface = TTF_RenderText_Blended(font, line, 0, color);
         free(line);
 
