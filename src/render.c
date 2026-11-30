@@ -1,4 +1,5 @@
 #include "render.h"
+#include "SDL3/SDL_events.h"
 #include "SDL3/SDL_render.h"
 #include "gamma/coord.h"
 #include "gamma/render.h"
@@ -216,6 +217,11 @@ void fc_renderer_update(fc_renderer *ren) {
                     ren->raster.options.render_distance += 2;
                 if (event.key.key == SDLK_MINUS && ren->raster.options.render_distance > 2)
                     ren->raster.options.render_distance -= 2;
+                break;
+            }
+            case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+                if (ren->window.options.flags & FC_WINDOW_MOUSELOCK)
+                    SDL_SetWindowRelativeMouseMode(ren->window.handle, !ren->paused);
                 break;
             }
             case SDL_EVENT_QUIT: ren->open = false; return;
