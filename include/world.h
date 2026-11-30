@@ -5,13 +5,13 @@
 #include <stdint.h>
 #include <gamma/render.h>
 
-#define FC_CHUNK_X 8
-#define FC_CHUNK_Y 8
-#define FC_CHUNK_Z 8
+#define FC_CHUNK_X 16
+#define FC_CHUNK_Y 64
+#define FC_CHUNK_Z 16
 
-#define FC_WORLD_X 16
-#define FC_WORLD_Y 16
-#define FC_WORLD_Z 16
+#define FC_WORLD_X 24
+#define FC_WORLD_Y 6
+#define FC_WORLD_Z 24
 
 /// Loading blocks from block.def
 typedef enum {
@@ -31,25 +31,37 @@ typedef struct {
     const char *string;
     gm_color color;
     uint8_t emit;
+    bool solid;
 } fc_blockinfo;
 extern const fc_blockinfo FC_BLOCKDATA[FC_BLOCK_COUNT];
 #define fc_blockdata(id) (FC_BLOCKDATA[(id)])
 #define fc_makeblock(id) ((fc_block){id, 0})
 #define fc_istransparent(id) (FC_BLOCKDATA[(id)].color.a != 255)
+#define fc_solid(id) (FC_BLOCKDATA[(id)].solid)
 
 typedef fc_block *fc_chunkdata;
 
 typedef struct {
     gm_transform tf;
-    gm_vec3i looking;
+    gm_vec3i looking, face;
     bool is_looking;
+    gm_camera cam;
+    bool flying, grounded;
+    gm_vec3 velocity;
+    fc_blockid place_block;
 } fc_player;
 
+typedef struct {
+    gm_mesh mesh;
+    bool generated;
+} fc_chunkmesh;
 typedef struct {
     fc_chunkdata *chunks;
     gm_vec3u size;
     fc_player player;
     uint8_t global_light;
+
+    fc_chunkmesh *chunk_meshes;
 } fc_world;
 
 static inline int32_t fc_floor_div(int32_t a, int32_t b) {
@@ -146,7 +158,11 @@ static inline fc_chunkdata fc_getchunk(const fc_world *world, gm_vec3i position)
 }
 
 fc_chunkdata fc_chunk_new(fc_blockid fill);
-fc_world fc_world_generate(gm_vec3u size);
+fc_world fc_world_generate(gm_vec3u size, gm_camera player_cam);
+void fc_world_free(fc_world *world);
+
+void fc_chunk_meshu(fc_world *world, gm_vec3u position);
+void fc_chunk_mesh(fc_world *world, gm_vec3i position);
 
 typedef struct {
     bool hit;
@@ -156,5 +172,10 @@ typedef struct {
 } fc_raycast;
 
 fc_raycast fc_world_raycast(const fc_world *world, gm_vec3 o, gm_vec3 d, float max_dist);
+
+void fc_light_update(fc_world *world, gm_vec3i pos, uint8_t old);
+
+void fc_world_update_player(fc_world *world);
+
 
 #endif // FC_WORLD_H

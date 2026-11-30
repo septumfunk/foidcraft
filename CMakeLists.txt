@@ -9,38 +9,73 @@ set(ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 
 project(foidcraft C)
 
-# Fetch Dependencies
+# -- Executable
+
+add_executable(${PROJECT_NAME}
+  src/game.c
+  src/log.c
+  src/render.c
+  src/world.c
+)
+target_include_directories(${PROJECT_NAME} PUBLIC ${ROOT}/include)
+target_compile_options(${PROJECT_NAME} PRIVATE
+  -Wall -Wextra -Werror
+  -Wpedantic -Wconversion -Wuninitialized
+  -Wsign-conversion -Wnull-dereference
+  $<$<CONFIG:Release>:-O3>
+)
+set_target_properties(${PROJECT_NAME} PROPERTIES
+  MACOSX_BUNDLE TRUE
+  MACOSX_BUNDLE_GUI_IDENTIFIER "com.septumfunk.foidcraft"
+)
+target_compile_definitions(${PROJECT_NAME} PRIVATE _USE_MATH_DEFINES)
+
+# -- Fetch Dependencies
+
 include(FetchContent)
+# sf-std
 FetchContent_Declare(
   sf-std
   GIT_REPOSITORY https://github.com/septumfunk/sf-std.git
   GIT_TAG master
 )
 FetchContent_MakeAvailable(sf-std)
+# gamma
 FetchContent_Declare(
   gamma
   GIT_REPOSITORY https://github.com/septumfunk/gamma.git
   GIT_TAG master
 )
 FetchContent_MakeAvailable(gamma)
-find_package(raylib CONFIG REQUIRED)
 
-add_library(ini_parser STATIC ${ROOT}/src/ini_parser.c)
+# ini
+add_library(ini STATIC src/ini.c)
+target_include_directories(ini PUBLIC ${ROOT}/include)
 
-add_compile_options(
-  -Wall -Wextra -Werror
-  -Wpedantic -Wconversion -Wuninitialized
-  -Wsign-conversion -Wnull-dereference
-  $<$<CONFIG:Release>:-O3>
+# SDL3
+set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+set(SDL_STATIC ON CACHE BOOL "" FORCE)
+set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+  SDL3
+  GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+  GIT_TAG release-3.2.22
+  GIT_SHALLOW TRUE
+  EXCLUDE_FROM_ALL
 )
-
-add_executable(${PROJECT_NAME}
-  src/main.c
-  src/world.c
-  src/render.c
+FetchContent_MakeAvailable(SDL3)
+FetchContent_Declare(
+  SDL3_ttf
+  GIT_REPOSITORY https://github.com/libsdl-org/SDL_ttf.git
+  GIT_TAG release-3.2.2
+  GIT_SHALLOW TRUE
 )
-target_include_directories(${PROJECT_NAME} PUBLIC ${ROOT}/include)
-target_link_libraries(${PROJECT_NAME} PUBLIC sf-std gamma raylib ini_parser)
+FetchContent_MakeAvailable(SDL3_ttf)
+
+target_link_libraries(${PROJECT_NAME} PRIVATE sf-std gamma ini SDL3::SDL3 SDL3_ttf::SDL3_ttf)
 
 # Sanitizer suite
 option(ENABLE_SANITIZERS "Enable sanitizers" OFF)

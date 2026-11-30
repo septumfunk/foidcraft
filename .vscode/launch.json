@@ -1,12 +1,15 @@
 {
   "configurations": [
     {
-      "name": "Debug Tests (LLDB)",
+      "name": "Debug (Mac)",
       "type": "lldb",
       "request": "launch",
 
       "cwd": "${workspaceFolder}",
-      "program": "${workspaceFolder}/build/foidcraft",
+      "program": "${workspaceFolder}/build/foidcraft.app/Contents/MacOS/foidcraft",
+      "env": {
+        "OS_ACTIVITY_MODE": "disable",
+      },
 
       "preLaunchTask": "CMake Build",
     },

@@ -1,0 +1,3 @@
+ERR(SDL, INIT_FAIL, "SDL Failed to initialize")\
+ERR(SDL, WINDOW_FAIL, "SDL Failed to create window")\
+ERR(SDL, REN_FAIL, "SDL Failed to create renderer")

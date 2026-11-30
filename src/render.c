@@ -1,24 +1,144 @@
 #include "render.h"
+#include "SDL3/SDL_render.h"
 #include "gamma/coord.h"
 #include "gamma/render.h"
 #include "world.h"
 #include <assert.h>
 #include <stdlib.h>
 
-fc_renderer fc_renderer_new(gm_vec2u resolution, float fov, gm_color sky_color) {
-    return (fc_renderer) {
-        GM_PASS_OPAQUE | GM_PASS_TRANSPARENT,
-        {0}, sky_color,
-        gm_framebuffer_alloc(resolution, sky_color),
+static inline SDL_Texture *fc_fb_tex(fc_renderer *ren) {
+    SDL_Texture *tex = SDL_CreateTexture(
+        ren->window.ren,
+        SDL_PIXELFORMAT_RGBA32,
+        SDL_TEXTUREACCESS_STREAMING,
+        (int)ren->raster.options.resolution.x,
+        (int)ren->raster.options.resolution.y
+    );
+    SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
 
-        gm_camera_perspective(resolution, sky_color, fov, 0.1f, 100.0f),
+    return tex;
+}
+static inline void fc_tex_copy(fc_renderer *ren) {
+    SDL_UpdateTexture(
+        ren->window.fb_tex,
+        NULL,
+        ren->raster.fb.pixels,
+        (int)(ren->raster.options.resolution.x * sizeof(gm_pcolor))
+    );
 
-        2,
-        NULL
-    };
+    SDL_RenderClear(ren->window.ren);
+    SDL_RenderTexture(ren->window.ren, ren->window.fb_tex, NULL, NULL);
 }
 
-// light 0..1 at a world block; MUST return 0 for solid blocks and unloaded chunks
+static inline SDL_WindowFlags fc_tosdl(fc_window_flags flags) {
+    SDL_WindowFlags f = 0;
+    if (flags & FC_WINDOW_RESIZABLE)
+        f |= SDL_WINDOW_RESIZABLE;
+    return f;
+}
+
+static gm_tri3 FC_BLOCK_MODEL[] = {
+    // Front (+Z)
+    {.a = {0, 0, .5}, .b = {.5, 0, .5}, .c = {.5, .5, .5}},
+    {.a = {0, 0, .5}, .b = {.5, .5, .5}, .c = {0, .5, .5}},
+
+    // Back (-Z)
+    {.a = {.5, 0, 0}, .b = {0, 0, 0}, .c = {0, .5, 0}},
+    {.a = {.5, 0, 0}, .b = {0, .5, 0}, .c = {.5, .5, 0}},
+
+    // Right (+X)
+    {.a = {.5, 0, .5}, .b = {.5, 0, 0}, .c = {.5, .5, 0}},
+    {.a = {.5, 0, .5}, .b = {.5, .5, 0}, .c = {.5, .5, .5}},
+
+    // Left (-X)
+    {.a = {0, 0, 0}, .b = {0, 0, .5}, .c = {0, .5, .5}},
+    {.a = {0, 0, 0}, .b = {0, .5, .5}, .c = {0, .5, 0}},
+
+    // Top (+Y)
+    {.a = {0, .5, .5}, .b = {.5, .5, .5}, .c = {.5, .5, 0}},
+    {.a = {0, .5, .5}, .b = {.5, .5, 0}, .c = {0, .5, 0}},
+
+    // Bottom (-Y)
+    {.a = {0, 0, 0}, .b = {.5, 0, 0}, .c = {.5, 0, .5}},
+    {.a = {0, 0, 0}, .b = {.5, 0, .5}, .c = {0, 0, .5}},
+};
+
+static void sdl_log_silent(
+    void *userdata,
+    int category,
+    SDL_LogPriority priority,
+    const char *message
+) {
+    (void)userdata;
+    (void)category;
+    (void)priority;
+    (void)message;
+}
+static bool sdl_is_init = false;
+fc_renderer_ex fc_renderer_new(
+    fc_renderoptions r_options,
+    fc_windowoptions w_options
+) {
+    if (!sdl_is_init && (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) || !TTF_Init()))
+        return fc_renderer_ex_err(fc_err(FC_SDL_INIT_FAIL, sf_own(SDL_GetError())));
+    SDL_SetLogOutputFunction(
+        sdl_log_silent,
+        NULL
+    );
+
+    fc_renderer ren = {
+        .open = true,
+        .raster = {
+            .options = r_options,
+            .debug = {0},
+            .fb = gm_framebuffer_alloc(r_options.resolution, r_options.sky_color),
+            .block_mesh = gm_mesh_new(sizeof(FC_BLOCK_MODEL) / sizeof(*FC_BLOCK_MODEL), FC_BLOCK_MODEL),
+        },
+        .window = {
+            .options = w_options,
+        },
+    };
+
+    ren.window.hud_font = TTF_OpenFont("assets/font.ttf", 16.0f);
+    sdl_is_init = true;
+
+    gm_vec2i w_size = {
+        (int)(r_options.resolution.x * w_options.scale),
+        (int)(r_options.resolution.y * w_options.scale),
+    };
+    if (!(ren.window.handle = SDL_CreateWindow(
+        w_options.title.c_str,
+        w_size.x,
+        w_size.y,
+        fc_tosdl(w_options.flags))
+    )) return fc_renderer_ex_err(fc_err(FC_SDL_WINDOW_FAIL, sf_own(SDL_GetError())));
+
+    if (w_options.flags & FC_WINDOW_MOUSELOCK)
+        SDL_SetWindowRelativeMouseMode(ren.window.handle, true);
+
+    ren.window.ren = SDL_CreateRenderer(ren.window.handle, "opengl");
+    if (ren.window.ren == NULL) {
+        SDL_DestroyWindow(ren.window.handle);
+        return fc_renderer_ex_err(fc_err(FC_SDL_REN_FAIL, sf_own(SDL_GetError())));
+    }
+    ren.window.fb_tex = fc_fb_tex(&ren);
+
+    return fc_renderer_ex_ok(ren);
+}
+
+void fc_renderer_close(fc_renderer *ren) {
+    SDL_DestroyWindow(ren->window.handle);
+    SDL_DestroyRenderer(ren->window.ren);
+    SDL_DestroyTexture(ren->window.fb_tex);
+    sf_str_free(ren->window.options.title);
+    ren->open = false;
+}
+
+void fc_renderer_resize(fc_renderer *renderer, gm_vec2u resolution) {
+    gm_framebuffer_free(&renderer->raster.fb);
+    renderer->raster.fb = gm_framebuffer_alloc(resolution, renderer->raster.options.sky_color);
+}
+
 static inline float fc_light_at(const fc_world *world, const int32_t b[3]) {
     return (float)fc_world_getblock(world, (gm_vec3i){ b[0], b[1], b[2] }).light / 15.0f;
 }
@@ -47,28 +167,87 @@ static gm_color fc_flat_light_shader(gm_color color, gm_vec3 f_pos, void *ud) {
         (int32_t)floorf(p[1]),
         (int32_t)floorf(p[2]),
     };
-
     b[axis] = (int32_t)roundf(p[axis]);
+
+    int32_t o[3] = {b[0], b[1], b[2]};
     float l_hi = fc_light_at(world, b);
     b[axis] -= 1;
     float l_lo = fc_light_at(world, b);
+    int32_t s[3] = {o[0], o[1], o[2]};
+    if (!fc_istransparent(fc_world_getblock(world, (gm_vec3i){s[0], s[1], s[2]}).id))
+        s[axis] -= 1;
 
-    float base = (float)world->global_light / 15.0f;
+    bool exposed = true;
+    int32_t top = (int32_t)(world->size.y / 2 * FC_CHUNK_Y);
+    for (int32_t y = s[1]; y < top; ++y) {
+        if (!fc_istransparent(fc_world_getblock(world, (gm_vec3i){s[0], y, s[2]}).id)) {
+            exposed = false;
+            break;
+        }
+    }
+    float base = exposed ? (float)world->global_light / 15.0f : 0.2f;
 
     float light = fminf(1.0f, fmaxf(fmaxf(l_hi, l_lo), base) * fc_face_shade[axis][l_hi >= l_lo]);
-
     color.r = (uint8_t)((float)color.r * light);
     color.g = (uint8_t)((float)color.g * light);
     color.b = (uint8_t)((float)color.b * light);
+
+    const fc_player *pl = &world->player;
+    int32_t lb[3] = {pl->looking.x, pl->looking.y, pl->looking.z};
+    int32_t ln[3] = {pl->face.x, pl->face.y, pl->face.z};
+    if (pl->is_looking && ln[axis] != 0 &&
+        o[axis] == lb[axis] + (ln[axis] > 0) &&
+        o[(axis + 1) % 3] == lb[(axis + 1) % 3] &&
+        o[(axis + 2) % 3] == lb[(axis + 2) % 3]
+    ) {
+        color.r = (uint8_t)fminf(255, color.r * 1.2f + 30);
+        color.g = (uint8_t)fminf(255, color.g * 1.2f + 30);
+        color.b = (uint8_t)fminf(255, color.b * 1.2f + 30);
+    }
     return color;
 }
 
-void fc_render_world(fc_renderer *renderer, const fc_world *world) {
-    renderer->debug = (gm_renderinfo){0};
+void fc_renderer_update(fc_renderer *ren) {
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+        switch (event.type) {
+            case SDL_EVENT_KEY_DOWN: {
+                if (event.key.key == SDLK_ESCAPE) {
+                    ren->paused = !ren->paused;
+                    if (ren->window.options.flags & FC_WINDOW_MOUSELOCK)
+                        SDL_SetWindowRelativeMouseMode(ren->window.handle, !ren->paused);
+                }
+                if (event.key.key == SDLK_1)
+                    ren->raster.options.passes ^= GM_PASS_WIREFRAME;
+                if (event.key.key == SDLK_EQUALS && ren->raster.options.render_distance < 20)
+                    ren->raster.options.render_distance += 2;
+                if (event.key.key == SDLK_MINUS && ren->raster.options.render_distance > 2)
+                    ren->raster.options.render_distance -= 2;
+                break;
+            }
+            case SDL_EVENT_QUIT: ren->open = false; return;
+            case SDL_EVENT_WINDOW_RESIZED: {
+                gm_vec2u v = {
+                    (uint32_t)event.window.data1 / ren->window.options.scale,
+                    (uint32_t)event.window.data2 / ren->window.options.scale,
+                };
+                fc_renderer_resize(ren, v);
+
+                SDL_DestroyTexture(ren->window.fb_tex);
+                ren->window.fb_tex = fc_fb_tex(ren);
+                break;
+            }
+            default: break;
+        }
+    }
+}
+
+void fc_render_world(fc_renderer *ren, fc_world *world, gm_camera *cam) {
+    ren->raster.debug = (gm_renderinfo){0};
     gm_vec3i player = fc_player_chunk(world);
     gm_vec3i half = {(int32_t)world->size.x / 2, (int32_t)world->size.y / 2, (int32_t)world->size.z / 2};
     gm_vec3i center = {half.x + player.x, half.y + player.y, half.z + player.z};
-    gm_camera_clear(&renderer->main_cam, renderer->sky_color);
+    gm_camera_clear(&world->player.cam, ren->raster.options.sky_color);
 
     gm_transform tf = GM_TRANSFORM_NULL;
     static const gm_renderpass p_order[] = {
@@ -76,13 +255,15 @@ void fc_render_world(fc_renderer *renderer, const fc_world *world) {
         GM_PASS_TRANSPARENT,
         GM_PASS_WIREFRAME
     };
+
+    uint8_t render = ren->raster.options.render_distance;
     for (int p = 0; p < (int)(sizeof(p_order) / sizeof(*p_order)); ++p) {
-        if (!(renderer->passes & p_order[p]))
+        if (!(ren->raster.options.passes & p_order[p]))
             continue;
 
-        for (int32_t y = center.y + renderer->render_distance; y >= center.y - renderer->render_distance; --y) {
-            for (int32_t z = center.z - renderer->render_distance; z <= center.z + renderer->render_distance; ++z) {
-                for (int32_t x = center.x - renderer->render_distance; x <= center.x + renderer->render_distance; ++x) {
+        for (int32_t y = center.y + render; y >= center.y - render; --y) {
+            for (int32_t z = center.z - render; z <= center.z + render; ++z) {
+                for (int32_t x = center.x - render; x <= center.x + render; ++x) {
                     if (x < 0 || y < 0 || z < 0 ||
                         x >= (int32_t)world->size.x ||
                         y >= (int32_t)world->size.y ||
@@ -100,13 +281,13 @@ void fc_render_world(fc_renderer *renderer, const fc_world *world) {
 
                     fc_chunkmesh *m;
                     size_t i = fc_chunkindex(world, cu);
-                    if (!renderer->chunk_meshes || !(m = renderer->chunk_meshes + i)->generated) {
-                        fc_chunk_meshu(renderer, world, cu);
-                        m = renderer->chunk_meshes + i;
+                    if (!world->chunk_meshes || !(m = world->chunk_meshes + i)->generated) {
+                        fc_chunk_meshu(world, cu);
+                        m = world->chunk_meshes + i;
                     }
 
                     gm_render_debug(
-                        &renderer->main_cam, &m->mesh, &tf, p_order[p], &renderer->debug,
+                        cam, &m->mesh, &tf, p_order[p], &ren->raster.debug,
                         (gm_shadercall[]){
                             {fc_flat_light_shader, (void *)world}
                         }, 1
@@ -116,194 +297,127 @@ void fc_render_world(fc_renderer *renderer, const fc_world *world) {
         }
     }
 
-    gm_render_composite(&renderer->main_cam);
-    gm_draw_cam(&renderer->fb, &renderer->main_cam, (gm_vec2u){0, 0});
-}
-
-#define VEC_NAME gm_tris
-#define VEC_T gm_tri3
-#define VSIZE_T uint32_t
-#define VSIZE_MAX UINT32_MAX
-#include <sf/containers/vec.h>
-
-typedef enum {
-    UP, DOWN, LEFT, RIGHT,
-    FRONT, BACK,
-} fc_blockface;
-static inline void generate_face(gm_tris *tris, fc_blockface face, gm_vec3i pos, gm_color color) {
-    float x0 = (float)pos.x, x1 = x0 + 1.0f;
-    float y0 = (float)pos.y, y1 = y0 + 1.0f;
-    float z0 = (float)pos.z, z1 = z0 + 1.0f;
-    switch (face) {
-        case UP:
-            gm_tris_push(tris, (gm_tri3) {
-                {x0, y1, z0},
-                {x0, y1, z1},
-                {x1, y1, z1},
-                color, color, color
-            });
-            gm_tris_push(tris, (gm_tri3) {
-                {x0, y1, z0},
-                {x1, y1, z1},
-                {x1, y1, z0},
-                color, color, color
-            });
-            break;
-        case DOWN:
-            gm_tris_push(tris, (gm_tri3) {
-                {x0, y0, z0},
-                {x1, y0, z0},
-                {x1, y0, z1},
-                color, color, color
-            });
-            gm_tris_push(tris, (gm_tri3) {
-                {x0, y0, z0},
-                {x1, y0, z1},
-                {x0, y0, z1},
-                color, color, color
-            });
-            break;
-        case LEFT:
-            gm_tris_push(tris, (gm_tri3) {
-                {x0, y0, z0},
-                {x0, y0, z1},
-                {x0, y1, z1},
-                color, color, color
-            });
-            gm_tris_push(tris, (gm_tri3) {
-                {x0, y0, z0},
-                {x0, y1, z1},
-                {x0, y1, z0},
-                color, color, color
-            });
-            break;
-        case RIGHT:
-            gm_tris_push(tris, (gm_tri3) {
-                {x1, y0, z0},
-                {x1, y1, z0},
-                {x1, y1, z1},
-                color, color, color
-            });
-            gm_tris_push(tris, (gm_tri3) {
-                {x1, y0, z0},
-                {x1, y1, z1},
-                {x1, y0, z1},
-                color, color, color
-            });
-            break;
-        case FRONT:
-            gm_tris_push(tris, (gm_tri3) {
-                {x0, y0, z1},
-                {x1, y0, z1},
-                {x1, y1, z1},
-                color, color, color
-            });
-            gm_tris_push(tris, (gm_tri3) {
-                {x0, y0, z1},
-                {x1, y1, z1},
-                {x0, y1, z1},
-                color, color, color
-            });
-            break;
-        case BACK:
-            gm_tris_push(tris, (gm_tri3) {
-                {x0, y0, z0},
-                {x1, y1, z0},
-                {x1, y0, z0},
-                color, color, color
-            });
-            gm_tris_push(tris, (gm_tri3) {
-                {x0, y0, z0},
-                {x0, y1, z0},
-                {x1, y1, z0},
-                color, color, color
-            });
-            break;
+    gm_render_composite(cam);
+    gm_camera_clear_depth(cam);
+    gm_color color = fc_blockdata(world->player.place_block).color;
+    for (size_t i = 0; i < ren->raster.block_mesh.tri_c; ++i) {
+        ren->raster.block_mesh.tris[i].ac = color;
+        ren->raster.block_mesh.tris[i].bc = color;
+        ren->raster.block_mesh.tris[i].cc = color;
     }
+    gm_transform held_tf = GM_TRANSFORM_NULL;
+    held_tf.parent = &cam->transform;
+    held_tf.position = (gm_vec3){0.75f, -0.85f, 1.1f};
+    for (int p = 0; p < (int)(sizeof(p_order) / sizeof(*p_order)); ++p) {
+        if (!(ren->raster.options.passes & p_order[p]))
+            continue;
+        gm_render_debug(
+            cam, &ren->raster.block_mesh, &held_tf, p_order[p],
+            &ren->raster.debug, NULL, 0
+        );
+    }
+    gm_render_composite(cam);
+
+    gm_draw_cam(&ren->raster.fb, cam, (gm_vec2u){0, 0});
 }
 
-static inline fc_blockid fc_block_at(const fc_world *world, gm_vec3u cpos, int32_t x, int32_t y, int32_t z) {
-    gm_vec3i c = {(int32_t)cpos.x, (int32_t)cpos.y, (int32_t)cpos.z};
-    if (x < 0) { --c.x; x += FC_CHUNK_X; } else if (x >= FC_CHUNK_X) { ++c.x; x -= FC_CHUNK_X; }
-    if (y < 0) { --c.y; y += FC_CHUNK_Y; } else if (y >= FC_CHUNK_Y) { ++c.y; y -= FC_CHUNK_Y; }
-    if (z < 0) { --c.z; z += FC_CHUNK_Z; } else if (z >= FC_CHUNK_Z) { ++c.z; z -= FC_CHUNK_Z; }
+void fc_draw_text(
+    fc_renderer *ren,
+    TTF_Font *font,
+    const char *text,
+    float x, float y
+) {
+    SDL_Color color = {255, 255, 255, 255};
+    float line_height = (float)TTF_GetFontLineSkip(font);
+    const char *start = text;
+    const char *end;
 
-    if (c.x < 0 || c.y < 0 || c.z < 0 ||
-        c.x >= (int32_t)world->size.x ||
-        c.y >= (int32_t)world->size.y ||
-        c.z >= (int32_t)world->size.z
-    ) return FC_BLOCK_AIR;
+    while ((end = strchr(start, '\n')) != NULL) {
+        char *line = strndup(start, (size_t)(end - start));
+        SDL_Surface *surface = TTF_RenderText_Blended(font, line, 0, color);
+        free(line);
 
-    fc_chunkdata chunk = fc_getchunku(world, (gm_vec3u){(uint32_t)c.x, (uint32_t)c.y, (uint32_t)c.z});
-    return fc_chunk_getblock(chunk, (gm_vec3u){(uint32_t)x, (uint32_t)y, (uint32_t)z}).id;
-}
-void fc_chunk_meshr(fc_renderer *renderer, const fc_world *world, const fc_chunkdata chunk, size_t index) {
-    gm_tris tris = gm_tris_new();
-    // recover chunk position
-    gm_vec3u cpos = {
-        (uint32_t)(index % world->size.x),
-        (uint32_t)(index / ((size_t)world->size.x * world->size.z)),
-        (uint32_t)(index / world->size.x % world->size.z),
-    };
+        if (surface) {
+            SDL_Texture *texture = SDL_CreateTextureFromSurface(ren->window.ren, surface);
+            if (texture) {
+                SDL_FRect dst = {
+                    x, y,
+                    (float)surface->w,
+                    (float)surface->h
+                };
 
-    for (int32_t y = FC_CHUNK_Y - 1; y >= 0; --y) {
-        for (uint32_t z = 0; z < FC_CHUNK_Z; ++z) {
-            for (uint32_t x = 0; x < FC_CHUNK_X; ++x) {
-                uint32_t yy = (uint32_t)y;
-                fc_blockid block = fc_chunk_getblock(chunk, (gm_vec3u){x, yy, z}).id;
-                if (block == 0) continue;
-
-                int32_t ix = (int32_t)x, iz = (int32_t)z;
-                fc_blockid up = fc_block_at(world, cpos, ix, y - 1, iz);
-                fc_blockid down = fc_block_at(world, cpos, ix, y + 1, iz);
-
-                fc_blockid left = fc_block_at(world, cpos, ix - 1, y, iz);
-                fc_blockid right = fc_block_at(world, cpos, ix + 1, y, iz);
-
-                fc_blockid front = fc_block_at(world, cpos, ix, y, iz + 1);
-                fc_blockid back = fc_block_at(world, cpos, ix, y, iz - 1);
-
-                gm_vec3i pos = {(int32_t)x, -(int32_t)y - 1, (int32_t)z};
-                fc_blockinfo info = fc_blockdata(block);
-
-                if (up != block && fc_istransparent(up))
-                    generate_face(&tris, UP, pos, info.color);
-                if (down != block && fc_istransparent(down))
-                    generate_face(&tris, DOWN, pos, info.color);
-                if (left != block && fc_istransparent(left))
-                    generate_face(&tris, LEFT, pos, info.color);
-                if (right != block && fc_istransparent(right))
-                    generate_face(&tris, RIGHT, pos, info.color);
-                if (front != block && fc_istransparent(front))
-                    generate_face(&tris, FRONT, pos, info.color);
-                if (back != block && fc_istransparent(back))
-                    generate_face(&tris, BACK, pos, info.color);
+                SDL_RenderTexture(ren->window.ren, texture, NULL, &dst);
+                SDL_DestroyTexture(texture);
             }
+
+            SDL_DestroySurface(surface);
+        }
+
+        y += line_height;
+        start = end + 1;
+    }
+
+    if (*start) {
+        SDL_Surface *surface = TTF_RenderText_Blended(font, start, 0, color);
+        if (surface) {
+            SDL_Texture *texture = SDL_CreateTextureFromSurface(ren->window.ren, surface);
+            if (texture) {
+                SDL_FRect dst = {
+                    x, y,
+                    (float)surface->w,
+                    (float)surface->h
+                };
+
+                SDL_RenderTexture(ren->window.ren, texture, NULL, &dst);
+                SDL_DestroyTexture(texture);
+            }
+
+            SDL_DestroySurface(surface);
         }
     }
-
-    gm_mesh mesh = gm_mesh_new(tris.count, tris.data);
-    gm_tris_free(&tris);
-
-    if (!renderer->chunk_meshes) {
-        renderer->chunk_meshes = calloc(world->size.x * world->size.y * world->size.z, sizeof(fc_chunkmesh));
-        assert(renderer->chunk_meshes);
-    }
-
-    fc_chunkmesh *m = renderer->chunk_meshes + index;
-    if (m->generated)
-        free(m->mesh.tris);
-
-    *m = (fc_chunkmesh) {mesh, true};
 }
 
-void fc_chunk_meshu(fc_renderer *renderer, const fc_world *world, gm_vec3u position) {
-    fc_chunkdata chunk = fc_getchunku(world, position);
-    size_t index = fc_chunkindex(world, position);
-    assert(chunk);
+static void fc_draw_hud(fc_renderer *ren, fc_world *world, fc_hud *hud) {
+    snprintf(ren->window.hud_tl, sizeof(ren->window.hud_tl),
+        "FPS: %u\n\nTri: %lu\nVert: %lu\nTrans: %lu\n\nRES: (%u, %u)\n%s",
+        hud->fps,
+        (unsigned long)ren->raster.debug.tris_accum,
+        (unsigned long)ren->raster.debug.verts_accum,
+        (unsigned long)ren->raster.debug.transparent_accum,
+        ren->raster.options.resolution.x,
+        ren->raster.options.resolution.y,
+        ren->paused ? "PAUSED" : ""
+    );
 
-    fc_chunk_meshr(renderer, world, chunk, index);
+    snprintf(ren->window.hud_bl, sizeof(ren->window.hud_bl),
+        "XYZ: (%d, %d, %d)\nRENDER: %u | HOLDING: %s | LOOKING: %s",
+        (int)world->player.tf.position.x,
+        (int)world->player.tf.position.y,
+        (int)world->player.tf.position.z,
+        ren->raster.options.render_distance,
+        fc_blockdata(world->player.place_block).string,
+        world->player.is_looking ? fc_blockdata(fc_world_getblock(world, world->player.looking).id).string : "Air"
+    );
+
+    uint32_t width = ren->raster.options.resolution.x * ren->window.options.scale;
+    uint32_t height = ren->raster.options.resolution.y * ren->window.options.scale;
+
+    fc_draw_text(ren, ren->window.hud_font, ren->window.hud_tl, 8.0f, 8.0f);
+    fc_draw_text(ren, ren->window.hud_font, ren->window.hud_bl, 8.0f,
+        (float)height - 42.0f);
+
+    float cx = (float)width / 2;
+    float cy = (float)height / 2;
+
+    SDL_SetRenderDrawColor(ren->window.ren, 255, 255, 255, 255);
+    SDL_RenderLine(ren->window.ren, cx - 4, cy, cx + 4, cy);
+    SDL_RenderLine(ren->window.ren, cx, cy - 4, cx, cy + 4);
 }
-void fc_chunk_mesh(fc_renderer *renderer, const fc_world *world, gm_vec3i position) {
-    fc_chunk_meshu(renderer, world, fc_tovecu(world, position));
+
+void fc_render(fc_renderer *ren, fc_world *world, gm_camera *cam, fc_hud *hud) {
+    if (!ren->paused)
+        fc_render_world(ren, world, cam);
+    fc_tex_copy(ren);
+    fc_draw_hud(ren, world, hud);
+    SDL_RenderPresent(ren->window.ren);
 }
