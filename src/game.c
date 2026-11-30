@@ -165,7 +165,7 @@ static bool fc_game_create(fc_game *out) {
     fc_renderer_ex ex = fc_renderer_new((fc_renderoptions) {
         conf.resolution,
         GM_PASS_OPAQUE | GM_PASS_TRANSPARENT,
-        GM_LIGHTBLUE, 4, conf.fov
+        GM_LIGHTBLUE, 4, 4, conf.fov
     }, (fc_windowoptions) {
         sf_str_cdup("Foidcraft Lite"),
         FC_WINDOW_MOUSELOCK,

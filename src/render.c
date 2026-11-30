@@ -290,7 +290,7 @@ static void fc_render_world(fc_renderer *ren, fc_world *world, gm_camera *cam) {
         if (!(ren->raster.options.passes & p_order[p]))
             continue;
 
-        for (int32_t y = center.y + render; y >= center.y - render; --y) {
+        for (int32_t y = center.y + ren->raster.options.v_render; y >= center.y - ren->raster.options.v_render; --y) {
             for (int32_t z = center.z - render; z <= center.z + render; ++z) {
                 for (int32_t x = center.x - render; x <= center.x + render; ++x) {
                     if (x < 0 || y < 0 || z < 0 ||

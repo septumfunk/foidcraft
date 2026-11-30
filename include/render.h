@@ -25,6 +25,7 @@ typedef struct {
     gm_renderpass passes;
     gm_color sky_color;
     uint8_t render_distance;
+    uint8_t v_render;
     float fov;
 } fc_renderoptions;
 typedef struct {

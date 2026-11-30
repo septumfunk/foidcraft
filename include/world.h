@@ -6,12 +6,12 @@
 #include <gamma/render.h>
 
 #define FC_CHUNK_X 16
-#define FC_CHUNK_Y 64
+#define FC_CHUNK_Y 32
 #define FC_CHUNK_Z 16
 
-#define FC_WORLD_X 24
-#define FC_WORLD_Y 6
-#define FC_WORLD_Z 24
+#define FC_WORLD_X 64
+#define FC_WORLD_Y 64
+#define FC_WORLD_Z 64
 
 /// Loading blocks from block.def
 typedef enum {
@@ -142,9 +142,9 @@ static inline int32_t fc_world_skyheight(const fc_world *world, int32_t x, int32
 
 static inline gm_vec3u fc_tovecu(const fc_world *world, gm_vec3i position) {
     return (gm_vec3u) {
-        world->size.x / 2 + (uint32_t)position.x,
-        world->size.y / 2 + (uint32_t)position.y,
-        world->size.z / 2 + (uint32_t)position.z
+        (uint32_t)((int32_t)(world->size.x / 2) + position.x),
+        (uint32_t)((int32_t)(world->size.y / 2) + position.y),
+        (uint32_t)((int32_t)(world->size.z / 2) + position.z)
     };
 }
 static inline gm_vec3i fc_toveci(const fc_world *world, gm_vec3u position) {

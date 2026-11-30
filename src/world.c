@@ -307,6 +307,7 @@ static void fc_chunk_meshr(fc_world *world, const fc_chunkdata chunk, size_t ind
                     *me = fc_chunk_getblock(chunk, (gm_vec3u) {
                         (uint32_t)p[0], (uint32_t)p[1], (uint32_t)p[2]
                     }).id;
+                    assert(*me < FC_BLOCK_COUNT);
 
                     int32_t n[3] = {p[0], p[1], p[2]};
                     n[d] += faces[f].dir;
@@ -383,7 +384,23 @@ void fc_chunk_meshu(fc_world *world, gm_vec3u position) {
     fc_chunk_meshr(world, chunk, index);
 }
 void fc_chunk_mesh(fc_world *world, gm_vec3i position) {
-    fc_chunk_meshu(world, fc_tovecu(world, position));
+    gm_vec3i p = {
+        (int32_t)(world->size.x / 2) + position.x,
+        (int32_t)(world->size.y / 2) + position.y,
+        (int32_t)(world->size.z / 2) + position.z
+    };
+
+    if (p.x < 0 || p.y < 0 || p.z < 0 ||
+        p.x >= (int32_t)world->size.x ||
+        p.y >= (int32_t)world->size.y ||
+        p.z >= (int32_t)world->size.z)
+        return;
+
+    fc_chunk_meshu(world, (gm_vec3u) {
+        (uint32_t)p.x,
+        (uint32_t)p.y,
+        (uint32_t)p.z
+    });
 }
 
 // Amanatides & Woo
@@ -665,8 +682,10 @@ static void fc_block_selection(fc_world *world) {
         };
 
         fc_blockid replace = world->player.place_block;
+        fc_blockid there = fc_world_getblock(world, to_mod).id;
 
         if (action == -1) {
+            if (there == FC_BLOCK_BARRIER) return;
             replace = FC_BLOCK_AIR;
 
             for (size_t i = 0; i < sizeof(neighbors) / sizeof(*neighbors); ++i) {
@@ -723,7 +742,7 @@ void fc_world_update_player(fc_world *world) {
     if (keys[SDL_SCANCODE_E] && !br_key) {
         world->player.place_block++;
         if (world->player.place_block == FC_BLOCK_COUNT)
-            world->player.place_block = FC_BLOCK_AIR + 1;
+            world->player.place_block = FC_BLOCK_AIR + 2;
     }
     br_key = keys[SDL_SCANCODE_E];
 
