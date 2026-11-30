@@ -1,4 +1,5 @@
 BLOCK(AIR   , "Air"   , 0 , 0, {0  , 0  , 0  , 0  })\
+BLOCK(BARRIER, "Barrier", 0, 1, {0, 0, 0, 0 })\
 BLOCK(GLASS , "Glass" , 0 , 1, {180, 180, 180, 85 })\
 BLOCK(GRASS , "Grass" , 0 , 1, {95 , 155, 95 , 255})\
 BLOCK(STONE , "Stone" , 0 , 1, {151, 157, 166, 255})\

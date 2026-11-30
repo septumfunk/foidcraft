@@ -7,7 +7,7 @@
 #include <SDL3_mixer/SDL_mixer.h>
 
 #define FPS_SAMPLE 16
-#define DAY_LENGTH (1 * 60.0f)
+#define DAY_LENGTH (5 * 60.0f)
 
 const char *DEFAULT_CONFIG = "[display]\nfps = 0 ; 0 = unlocked\nfov = 90\nwidth = 426\nheight = 240\nscale = 3\n";
 

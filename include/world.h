@@ -109,7 +109,7 @@ static inline fc_block fc_world_getblock(const fc_world *world, gm_vec3i b) {
         gx >= (int32_t)world->size.x * FC_CHUNK_X ||
         gy >= (int32_t)world->size.y * FC_CHUNK_Y ||
         gz >= (int32_t)world->size.z * FC_CHUNK_Z)
-        return (fc_block){FC_BLOCK_AIR, 0};
+        return (fc_block){FC_BLOCK_BARRIER, 0};
 
     fc_chunkdata chunk = fc_getchunku(world, (gm_vec3u){(uint32_t)(gx / FC_CHUNK_X), (uint32_t)(gy / FC_CHUNK_Y), (uint32_t)(gz / FC_CHUNK_Z)});
     return fc_chunk_getblock(chunk, (gm_vec3u){(uint32_t)(gx % FC_CHUNK_X), (uint32_t)(gy % FC_CHUNK_Y), (uint32_t)(gz % FC_CHUNK_Z)});
