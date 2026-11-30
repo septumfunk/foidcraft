@@ -177,14 +177,7 @@ static gm_color fc_flat_light_shader(gm_color color, gm_vec3 f_pos, void *ud) {
     if (!fc_istransparent(fc_world_getblock(world, (gm_vec3i){s[0], s[1], s[2]}).id))
         s[axis] -= 1;
 
-    bool exposed = true;
-    int32_t top = (int32_t)(world->size.y / 2 * FC_CHUNK_Y);
-    for (int32_t y = s[1]; y < top; ++y) {
-        if (!fc_istransparent(fc_world_getblock(world, (gm_vec3i){s[0], y, s[2]}).id)) {
-            exposed = false;
-            break;
-        }
-    }
+    bool exposed = fc_world_skyheight(world, s[0], s[2]) < s[1];
     float base = exposed ? (float)world->global_light / 15.0f : 0.2f;
 
     float light = fminf(1.0f, fmaxf(fmaxf(l_hi, l_lo), base) * fc_face_shade[axis][l_hi >= l_lo]);
@@ -244,6 +237,7 @@ void fc_renderer_update(fc_renderer *ren) {
 
 static void fc_render_world(fc_renderer *ren, fc_world *world, gm_camera *cam) {
     ren->raster.debug = (gm_renderinfo){0};
+    ren->raster.mesh_cap = 0;
     gm_vec3i player = fc_player_chunk(world);
     gm_vec3i half = {(int32_t)world->size.x / 2, (int32_t)world->size.y / 2, (int32_t)world->size.z / 2};
     gm_vec3i center = {half.x + player.x, half.y + player.y, half.z + player.z};
@@ -282,9 +276,13 @@ static void fc_render_world(fc_renderer *ren, fc_world *world, gm_camera *cam) {
                     fc_chunkmesh *m;
                     size_t i = fc_chunkindex(world, cu);
                     if (!world->chunk_meshes || !(m = world->chunk_meshes + i)->generated) {
-                        fc_chunk_meshu(world, cu);
-                        m = world->chunk_meshes + i;
+                        if (ren->raster.mesh_cap < FC_MESH_CAP) {
+                            fc_chunk_meshu(world, cu);
+                            m = world->chunk_meshes + i;
+                            ++ren->raster.mesh_cap;
+                        } else continue;
                     }
+                    if (m->mesh.tri_c == 0) continue;
 
                     gm_render_debug(
                         cam, &m->mesh, &tf, p_order[p], &ren->raster.debug,

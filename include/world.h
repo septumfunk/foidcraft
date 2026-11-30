@@ -60,6 +60,7 @@ typedef struct {
     gm_vec3u size;
     fc_player player;
     uint8_t global_light;
+    int32_t *sky;
 
     fc_chunkmesh *chunk_meshes;
 } fc_world;
@@ -127,6 +128,18 @@ static inline void fc_world_setblock(const fc_world *world, gm_vec3i position, f
     fc_chunk_setblock(chunk, (gm_vec3u){(uint32_t)(gx % FC_CHUNK_X), (uint32_t)(gy % FC_CHUNK_Y), (uint32_t)(gz % FC_CHUNK_Z)}, block);
 }
 
+// highest non-transparent block y in column, INT32_MIN if none
+static inline int32_t fc_world_skyheight(const fc_world *world, int32_t x, int32_t z) {
+    int32_t gx = x + (int32_t)world->size.x / 2 * FC_CHUNK_X;
+    int32_t gz = z + (int32_t)world->size.z / 2 * FC_CHUNK_Z;
+    if (gx < 0 || gz < 0 ||
+        gx >= (int32_t)world->size.x * FC_CHUNK_X ||
+        gz >= (int32_t)world->size.z * FC_CHUNK_Z)
+        return INT32_MIN;
+
+    return world->sky[gx + (int32_t)world->size.x * FC_CHUNK_X * gz];
+}
+
 static inline gm_vec3u fc_tovecu(const fc_world *world, gm_vec3i position) {
     return (gm_vec3u) {
         world->size.x / 2 + (uint32_t)position.x,
@@ -160,6 +173,7 @@ static inline fc_chunkdata fc_getchunk(const fc_world *world, gm_vec3i position)
 fc_chunkdata fc_chunk_new(fc_blockid fill);
 fc_world fc_world_generate(gm_vec3u size, gm_camera player_cam);
 void fc_world_free(fc_world *world);
+void fc_world_update_sky(fc_world *world, int32_t x, int32_t z);
 
 void fc_chunk_meshu(fc_world *world, gm_vec3u position);
 void fc_chunk_mesh(fc_world *world, gm_vec3i position);

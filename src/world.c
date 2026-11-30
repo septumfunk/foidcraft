@@ -114,14 +114,43 @@ fc_world fc_world_generate(gm_vec3u size, gm_camera player_cam) {
         }
     }
 
+    world.sky = malloc((size_t)size.x * FC_CHUNK_X * size.z * FC_CHUNK_Z * sizeof *world.sky);
+    assert(world.sky);
+    int32_t hx = (int32_t)size.x / 2 * FC_CHUNK_X, hz = (int32_t)size.z / 2 * FC_CHUNK_Z;
+    for (int32_t z = -hz; z < (int32_t)size.z * FC_CHUNK_Z - hz; ++z)
+        for (int32_t x = -hx; x < (int32_t)size.x * FC_CHUNK_X - hx; ++x)
+            fc_world_update_sky(&world, x, z);
+
     return world;
 }
 
 void fc_world_free(fc_world *world) {
     free(world->chunk_meshes);
     free(world->chunks);
+    free(world->sky);
     world->chunk_meshes = NULL;
     world->chunks = NULL;
+    world->sky = NULL;
+}
+
+void fc_world_update_sky(fc_world *world, int32_t x, int32_t z) {
+    int32_t gx = x + (int32_t)world->size.x / 2 * FC_CHUNK_X;
+    int32_t gz = z + (int32_t)world->size.z / 2 * FC_CHUNK_Z;
+    if (gx < 0 || gz < 0 ||
+        gx >= (int32_t)world->size.x * FC_CHUNK_X ||
+        gz >= (int32_t)world->size.z * FC_CHUNK_Z)
+        return;
+
+    int32_t top = (int32_t)world->size.y / 2 * FC_CHUNK_Y;
+    int32_t bottom = top - (int32_t)world->size.y * FC_CHUNK_Y;
+    int32_t h = INT32_MIN;
+    for (int32_t y = top - 1; y >= bottom; --y) {
+        if (!fc_istransparent(fc_world_getblock(world, (gm_vec3i){x, y, z}).id)) {
+            h = y;
+            break;
+        }
+    }
+    world->sky[gx + (int32_t)world->size.x * FC_CHUNK_X * gz] = h;
 }
 
 #define VEC_NAME gm_tris
@@ -648,6 +677,7 @@ static void fc_block_selection(fc_world *world) {
 
         uint8_t ol = fc_world_getblock(world, to_mod).light;
         fc_world_setblock(world, to_mod, fc_makeblock(replace));
+        fc_world_update_sky(world, to_mod.x, to_mod.z);
         fc_light_update(world, to_mod, ol);
 
         gm_vec3i my_chunk = fc_block_chunk(to_mod);

@@ -11,6 +11,7 @@
 
 #define FC_WINDOW_HUDSIZE_TL 2048
 #define FC_WINDOW_HUDSIZE_BL 512
+#define FC_MESH_CAP 4
 
 enum {
     FC_WINDOW_NONE      = 0,
@@ -39,6 +40,7 @@ typedef struct {
         gm_renderinfo debug;
         gm_framebuffer fb;
         gm_mesh block_mesh;
+        uint32_t mesh_cap;
     } raster;
     struct {
         fc_windowoptions options;
