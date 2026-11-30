@@ -8,11 +8,12 @@
   "configurePresets": [
     {
       "name": "release-desktop",
-      "displayName": "Release (Desktop)",
+      "displayName": "Release (Mac)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_PREFIX_PATH": "/opt/homebrew"
       }
     },
     {

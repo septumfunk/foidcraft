@@ -4,6 +4,7 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <SDL3_mixer/SDL_mixer.h>
 
 #define FPS_SAMPLE 16
 #define DAY_LENGTH (1 * 60.0f)
@@ -29,6 +30,9 @@ typedef struct {
     uint32_t fps_index;
 
     float day_time;
+    MIX_Mixer *mixer;
+    MIX_Track *track;
+    MIX_Audio *music;
 } fc_game;
 
 static fc_config fc_game_config(void) {
@@ -112,6 +116,48 @@ static fc_config fc_game_config(void) {
     return config;
 }
 
+static void fc_audio_init(fc_game *game) {
+    if (!MIX_Init()) {
+        fc_log_err(stderr, "MIX_Init: %s", SDL_GetError());
+        return;
+    }
+
+    game->mixer = MIX_CreateMixerDevice(
+        SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
+        NULL
+    );
+    if (!game->mixer) {
+        fc_log_err(stderr, "MIX_CreateMixerDevice: %s", SDL_GetError());
+        return;
+    }
+
+    game->music = MIX_LoadAudio(game->mixer, "assets/music.mp3", true);
+    if (!game->music) {
+        fc_log_err(stderr, "MIX_LoadAudio: %s", SDL_GetError());
+        return;
+    }
+
+    game->track = MIX_CreateTrack(game->mixer);
+    if (!game->track) {
+        fc_log_err(stderr, "MIX_CreateTrack: %s", SDL_GetError());
+        return;
+    }
+    if (!MIX_SetTrackAudio(game->track, game->music)) {
+        fc_log_err(stderr, "MIX_SetTrackAudio: %s", SDL_GetError());
+        return;
+    }
+
+    SDL_PropertiesID options = SDL_CreateProperties();
+    SDL_SetNumberProperty(options, MIX_PROP_PLAY_LOOPS_NUMBER, -1);
+
+    bool result = MIX_PlayTrack(game->track, options);
+
+    SDL_DestroyProperties(options);
+
+    if (!result)
+        fc_log_err(stderr, "MIX_PlayTrack: %s", SDL_GetError());
+}
+
 static bool fc_game_create(fc_game *out) {
     fc_config conf = fc_game_config();
     if (!conf.loaded) return false;
@@ -142,6 +188,7 @@ static bool fc_game_create(fc_game *out) {
     out->world.player.cam.filters.depth_shade.far =
         out->ren.raster.options.render_distance * FC_CHUNK_Z;
     out->world.player.cam.transform.parent = &out->world.player.tf;
+    fc_audio_init(out);
 
     return true;
 }
