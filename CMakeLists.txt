@@ -87,8 +87,14 @@ FetchContent_Declare(
   GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(SDL3_ttf)
+FetchContent_Declare(SDL3_mixer
+    GIT_REPOSITORY https://github.com/libsdl-org/SDL_mixer.git
+    GIT_TAG release-3.2.0
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(SDL3_mixer)
 
-target_link_libraries(${PROJECT_NAME} PRIVATE sf-std gamma ini SDL3::SDL3 SDL3_ttf::SDL3_ttf)
+target_link_libraries(${PROJECT_NAME} PRIVATE sf-std gamma ini SDL3::SDL3 SDL3_ttf::SDL3_ttf SDL3_mixer::SDL3_mixer)
 
 # Sanitizer suite
 option(ENABLE_SANITIZERS "Enable sanitizers" OFF)
