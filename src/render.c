@@ -321,9 +321,9 @@ static void fc_render_world(fc_renderer *ren, fc_world *world, gm_camera *cam) {
 
                     gm_render_debug(
                         cam, &m->mesh, &tf, p_order[p], &ren->raster.debug,
-                        (gm_shadercall[]){
+                        ren->raster.options.lighting ? (gm_shadercall[]){
                             {fc_flat_light_shader, (void *)world}
-                        }, 1
+                        } : NULL, ren->raster.options.lighting ? 1 : 0
                     );
                 }
             }

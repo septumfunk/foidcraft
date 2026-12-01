@@ -9,15 +9,15 @@
 #define FPS_SAMPLE 16
 #define DAY_LENGTH (5 * 60.0f)
 
-const char *DEFAULT_CONFIG = "[display]\nfps = 0 ; 0 = unlocked\nfov = 90\nwidth = 426\nheight = 240\nscale = 3\n";
+const char *DEFAULT_CONFIG = "[display]\nfps = 0 ; 0 = unlocked\nfov = 90\nwidth = 426\nheight = 240\nscale = 3\n\n[graphics]\nlighting=1\n";
 
 typedef struct {
     bool loaded;
-
     uint32_t fps_target;
     float fov;
     gm_vec2u resolution;
     uint32_t scale;
+    bool lighting;
 } fc_config;
 
 typedef struct {
@@ -43,6 +43,7 @@ static fc_config fc_game_config(void) {
         .fov = 90,
         .resolution = {426, 240},
         .scale = 3,
+        .lighting = true,
     };
 
     ini_context_t ctx = {0};
@@ -109,6 +110,11 @@ static fc_config fc_game_config(void) {
         if (target >= 0 && target <= UINT32_MAX)
             config.scale = (uint32_t)target;
     }
+    if(ini_getValue(&ctx, "graphics", "lighting", value, sizeof(value))) {
+        uint64_t target = strtoul(value, NULL, 10);
+        if (target >= 0 && target <= UINT32_MAX)
+            config.lighting = target;
+    }
 
     ini_cleanup(&ctx);
     free(buffer);
@@ -165,7 +171,8 @@ static bool fc_game_create(fc_game *out) {
     fc_renderer_ex ex = fc_renderer_new((fc_renderoptions) {
         conf.resolution,
         GM_PASS_OPAQUE | GM_PASS_TRANSPARENT,
-        GM_LIGHTBLUE, 4, 4, conf.fov
+        GM_LIGHTBLUE, 4, 4, conf.fov,
+        conf.lighting
     }, (fc_windowoptions) {
         sf_str_cdup("Foidcraft Lite"),
         FC_WINDOW_MOUSELOCK,

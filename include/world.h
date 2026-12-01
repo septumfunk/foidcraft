@@ -5,13 +5,13 @@
 #include <stdint.h>
 #include <gamma/render.h>
 
-#define FC_CHUNK_X 16
-#define FC_CHUNK_Y 32
-#define FC_CHUNK_Z 16
+#define FC_CHUNK_X 15
+#define FC_CHUNK_Y 30
+#define FC_CHUNK_Z 15
 
-#define FC_WORLD_X 64
-#define FC_WORLD_Y 64
-#define FC_WORLD_Z 64
+#define FC_WORLD_X 12
+#define FC_WORLD_Y 15
+#define FC_WORLD_Z 12
 
 /// Loading blocks from block.def
 typedef enum {

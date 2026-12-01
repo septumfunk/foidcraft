@@ -27,6 +27,7 @@ typedef struct {
     uint8_t render_distance;
     uint8_t v_render;
     float fov;
+    bool lighting;
 } fc_renderoptions;
 typedef struct {
     sf_str title;
