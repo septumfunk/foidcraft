@@ -3,6 +3,7 @@
 #include "SDL3/SDL_render.h"
 #include "gamma/coord.h"
 #include "gamma/render.h"
+#include "pub/shaders.h"
 #include <assert.h>
 #include <stdlib.h>
 
@@ -231,7 +232,7 @@ static void fc_render_world(fc_renderer *ren, fc_world *world, gm_camera *cam) {
                     gm_render_debug(
                         cam, &m->mesh, &tf, p_order[p], &ren->raster.debug,
                         (gm_shadercall[]){
-                            {NULL, (void *)world}
+                            {NULL, &(fc_light_cache){.world = world, .valid = false}}
                         }, 1
                     );
                 }

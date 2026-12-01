@@ -1,95 +1,183 @@
+
 #ifndef GM_SHADERS_H
 #define GM_SHADERS_H
 
-#include <gamma/render.h>
+#include "gamma/render.h"
 #include "world.h"
+#include <math.h>
+#include <stdint.h>
+#include <stdbool.h>
+
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
 
-static inline float fc_light_at(const fc_world *world, const int32_t b[3]) {
-    return (float)fc_world_getblock(world, (gm_vec3i){ b[0], b[1], b[2] }).light / 15.0f;
-}
+#define FC_LIGHT_LEVELS 16
+#define FC_LIGHT_MAX 255
+#define FC_FACE_EPSILON 0.001f
+
+static uint8_t fc_light_lut[16][3][256];
+static bool fc_light_lut_ready;
+
 static const float fc_face_shade[3][2] = {
-    { 0.6f, 0.6f }, // -x, +x
-    { 0.5f, 1.0f }, // -y, +y
-    { 0.8f, 0.8f }, // -z, +z
+    { 0.6f, 0.6f },
+    { 0.5f, 1.0f },
+    { 0.8f, 0.8f }
 };
-static gm_color fc_light_shader(gm_color color, gm_vec3 f_pos, void *ud) {
-    const fc_world *world = ud;
 
-    float p[3] = {f_pos.x, f_pos.y, f_pos.z};
+typedef struct {
+    const fc_world *world;
+    int32_t x, y, z;
+    int32_t axis;
+    uint8_t light;
+    bool valid;
+    bool highlight;
+} fc_light_cache;
 
-    int axis = 0;
-    float best = fabsf(p[0] - roundf(p[0]));
+static inline void fc_light_init(void) {
+    if (fc_light_lut_ready)
+        return;
 
-    for (int i = 1; i < 3; ++i) {
-        float d = fabsf(p[i] - roundf(p[i]));
+    for (int l = 0; l < FC_LIGHT_LEVELS; ++l) {
+        for (int axis = 0; axis < 3; ++axis) {
+            for (int side = 0; side < 2; ++side) {
+                float factor = ((float)l / 15.0f) *
+                    fc_face_shade[axis][side];
 
-        if (d < best) {
-            best = d;
-            axis = i;
+                for (int c = 0; c < 256; ++c) {
+                    int value = (int)((float)c * factor);
+                    fc_light_lut[l][axis * 1 + side][c] =
+                        (uint8_t)(value > 255 ? 255 : value);
+                }
+            }
         }
     }
-    if (best > 0.001f)
+
+    fc_light_lut_ready = true;
+}
+
+static inline void fc_light_s_update(
+    fc_light_cache *cache,
+    const fc_world *world,
+    const int32_t hi[3],
+    int axis
+) {
+    int32_t lo[3] = { hi[0], hi[1], hi[2] };
+    --lo[axis];
+
+    gm_vec3i hp = { hi[0], hi[1], hi[2] };
+    gm_vec3i lp = { lo[0], lo[1], lo[2] };
+
+    fc_block hb = fc_world_getblock(world, hp);
+    fc_block lb = fc_world_getblock(world, lp);
+
+    bool ht = fc_istransparent(hb.id);
+    bool lt = fc_istransparent(lb.id);
+
+    const int32_t *sky = ht ? hi : lo;
+    bool exposed = fc_world_skyheight(world, sky[0], sky[2]) < sky[1];
+
+    int level = hb.light > lb.light ? hb.light : lb.light;
+    int sky_level = exposed ? world->global_light : 3;
+
+    if (sky_level > level)
+        level = sky_level;
+
+    if (level > 15)
+        level = 15;
+
+    int side = ht && !lt;
+
+    float factor = fc_face_shade[axis][side];
+    cache->light = (uint8_t)((float)level * factor * (255.0f / 15.0f));
+
+    const fc_player *pl = &world->player;
+
+    int32_t *lbp = (int32_t *)&pl->looking;
+    int32_t *lnp = (int32_t *)&pl->face;
+
+    cache->highlight =
+        pl->is_looking &&
+        lnp[axis] != 0 &&
+        hi[axis] == lbp[axis] + (lnp[axis] > 0) &&
+        hi[(axis + 1) % 3] == lbp[(axis + 1) % 3] &&
+        hi[(axis + 2) % 3] == lbp[(axis + 2) % 3];
+
+    cache->world = world;
+    cache->x = hi[0];
+    cache->y = hi[1];
+    cache->z = hi[2];
+    cache->axis = axis;
+    cache->valid = true;
+}
+
+static inline gm_color fc_light_shader(
+    gm_color color,
+    gm_vec3 f_pos,
+    void *ud
+) {
+    fc_light_cache *cache = ud;
+    const fc_world *world = cache->world;
+
+    float rx = roundf(f_pos.x);
+    float ry = roundf(f_pos.y);
+    float rz = roundf(f_pos.z);
+
+    float dx = fabsf(f_pos.x - rx);
+    float dy = fabsf(f_pos.y - ry);
+    float dz = fabsf(f_pos.z - rz);
+
+    int axis;
+    float best;
+    float plane;
+
+    if (dx <= dy && dx <= dz) {
+        axis = 0;
+        best = dx;
+        plane = rx;
+    } else if (dy <= dz) {
+        axis = 1;
+        best = dy;
+        plane = ry;
+    } else {
+        axis = 2;
+        best = dz;
+        plane = rz;
+    }
+
+    if (best > FC_FACE_EPSILON)
         return color;
 
     int32_t hi[3] = {
-        (int32_t)floorf(p[0]),
-        (int32_t)floorf(p[1]),
-        (int32_t)floorf(p[2])
+        (int32_t)floorf(f_pos.x),
+        (int32_t)floorf(f_pos.y),
+        (int32_t)floorf(f_pos.z)
     };
 
-    hi[axis] = (int32_t)roundf(p[axis]);
+    hi[axis] = (int32_t)plane;
 
-    int32_t lo[3] = {hi[0], hi[1], hi[2]};
-    lo[axis]--;
+    if (!cache->valid ||
+        cache->world != world ||
+        cache->axis != axis ||
+        cache->x != hi[0] ||
+        cache->y != hi[1] ||
+        cache->z != hi[2]) {
+        fc_light_s_update(cache, world, hi, axis);
+    }
 
-    float l_hi = fc_light_at(world, hi);
-    float l_lo = fc_light_at(world, lo);
+    uint8_t light = cache->light;
 
-    bool hi_trans = fc_istransparent(
-        fc_world_getblock(world, (gm_vec3i){hi[0], hi[1], hi[2]}).id
-    );
-    bool lo_trans = fc_istransparent(
-        fc_world_getblock(world, (gm_vec3i){lo[0], lo[1], lo[2]}).id
-    );
+    color.r = (uint8_t)((color.r * light) >> 8);
+    color.g = (uint8_t)((color.g * light) >> 8);
+    color.b = (uint8_t)((color.b * light) >> 8);
 
-    int side = 0;
-    if (hi_trans && !lo_trans)
-        side = 1;
-    int32_t *sky = hi_trans ? hi : lo;
+    if (cache->highlight) {
+        unsigned r = color.r + (color.r >> 2) + 30;
+        unsigned g = color.g + (color.g >> 2) + 30;
+        unsigned b = color.b + (color.b >> 2) + 30;
 
-    bool exposed = fc_world_skyheight(
-        world, sky[0], sky[2]
-    ) < sky[1];
-    float base = exposed
-        ? (float)world->global_light / 15.0f
-        : 0.2f;
-
-    float light = fmaxf(fmaxf(l_hi, l_lo), base);
-    light *= fc_face_shade[axis][side];
-    light = fminf(1.0f, light);
-
-    color.r = (uint8_t)((float)color.r * light);
-    color.g = (uint8_t)((float)color.g * light);
-    color.b = (uint8_t)((float)color.b * light);
-
-    const fc_player *pl = &world->player;
-    int32_t lb[3] = {
-        pl->looking.x, pl->looking.y, pl->looking.z
-    };
-    int32_t ln[3] = {
-        pl->face.x, pl->face.y, pl->face.z
-    };
-
-    if (pl->is_looking && ln[axis] != 0 &&
-        hi[axis] == lb[axis] + (ln[axis] > 0) &&
-        hi[(axis + 1) % 3] == lb[(axis + 1) % 3] &&
-        hi[(axis + 2) % 3] == lb[(axis + 2) % 3]
-    ) {
-        color.r = (uint8_t)fminf(255.0f, color.r * 1.2f + 30.0f);
-        color.g = (uint8_t)fminf(255.0f, color.g * 1.2f + 30.0f);
-        color.b = (uint8_t)fminf(255.0f, color.b * 1.2f + 30.0f);
+        color.r = (uint8_t)(r > 255 ? 255 : r);
+        color.g = (uint8_t)(g > 255 ? 255 : g);
+        color.b = (uint8_t)(b > 255 ? 255 : b);
     }
 
     return color;
@@ -97,4 +185,4 @@ static gm_color fc_light_shader(gm_color color, gm_vec3 f_pos, void *ud) {
 
 #pragma GCC diagnostic pop
 
-#endif // GM_SHADERS_H
+#endif
