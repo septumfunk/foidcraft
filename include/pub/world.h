@@ -5,13 +5,13 @@
 #include <stdint.h>
 #include <gamma/render.h>
 
-#define FC_CHUNK_X 15
-#define FC_CHUNK_Y 30
-#define FC_CHUNK_Z 15
+#define FC_CHUNK_X 16
+#define FC_CHUNK_Y 32
+#define FC_CHUNK_Z 16
 
-#define FC_WORLD_X 12
-#define FC_WORLD_Y 15
-#define FC_WORLD_Z 12
+#define FC_WORLD_X 10
+#define FC_WORLD_Y 8
+#define FC_WORLD_Z 10
 
 /// Loading blocks from block.def
 typedef enum {
@@ -40,6 +40,10 @@ extern const fc_blockinfo FC_BLOCKDATA[FC_BLOCK_COUNT];
 #define fc_solid(id) (FC_BLOCKDATA[(id)].solid)
 
 typedef fc_block *fc_chunkdata;
+
+fc_chunkdata fc_chunk_uniform(fc_blockid fill);
+bool fc_chunk_isuniform(const fc_chunkdata chunk);
+fc_chunkdata fc_chunk_copy(const fc_chunkdata chunk);
 
 typedef struct {
     gm_transform tf;
@@ -124,8 +128,18 @@ static inline void fc_world_setblock(const fc_world *world, gm_vec3i position, f
         gz >= (int32_t)world->size.z * FC_CHUNK_Z)
         return;
 
-    fc_chunkdata chunk = fc_getchunku(world, (gm_vec3u){(uint32_t)(gx / FC_CHUNK_X), (uint32_t)(gy / FC_CHUNK_Y), (uint32_t)(gz / FC_CHUNK_Z)});
-    fc_chunk_setblock(chunk, (gm_vec3u){(uint32_t)(gx % FC_CHUNK_X), (uint32_t)(gy % FC_CHUNK_Y), (uint32_t)(gz % FC_CHUNK_Z)}, block);
+    gm_vec3u cu = {(uint32_t)(gx / FC_CHUNK_X), (uint32_t)(gy / FC_CHUNK_Y), (uint32_t)(gz / FC_CHUNK_Z)};
+    gm_vec3u local = {(uint32_t)(gx % FC_CHUNK_X), (uint32_t)(gy % FC_CHUNK_Y), (uint32_t)(gz % FC_CHUNK_Z)};
+    size_t ci = fc_chunkindex(world, cu);
+    fc_chunkdata chunk = world->chunks[ci];
+    if (fc_chunk_isuniform(chunk)) {
+        fc_block old = fc_chunk_getblock(chunk, local);
+        if (old.id == block.id && old.light == block.light)
+            return;
+        chunk = fc_chunk_copy(chunk);
+        world->chunks[ci] = chunk;
+    }
+    fc_chunk_setblock(chunk, local, block);
 }
 
 // highest non-transparent block y in column, INT32_MIN if none

@@ -6,9 +6,9 @@
 #include <SDL3_mixer/SDL_mixer.h>
 
 #define FPS_SAMPLE 16
-#define DAY_LENGTH (0.5f * 60.0f)
+#define DAY_LENGTH (5.0f * 60.0f)
 
-const char *DEFAULT_CONFIG = "[display]\nfps = 0 ; 0 = unlocked\nfov = 90\nwidth = 426\nheight = 240\nscale = 3\n";
+const char *DEFAULT_CONFIG = "[display]\nfps = 120 ; 0 = unlocked\nfov = 90\nwidth = 426\nheight = 240\nscale = 3\n";
 
 typedef struct {
     bool loaded;
@@ -192,7 +192,11 @@ static bool fc_game_create(fc_game *out) {
 static void fc_game_run(fc_game *game) {
     uint64_t now = SDL_GetPerformanceCounter();
     uint64_t last = 0;
+    uint64_t next_frame = SDL_GetTicksNS();
     while (game->ren.open) {
+        const uint64_t target_frame_ns = game->config.fps_target
+            ? 1000000000ULL / game->config.fps_target : 0;
+
         last = now;
         now = SDL_GetPerformanceCounter();
         float delta_time = (float)(now - last) / (float)SDL_GetPerformanceFrequency();
@@ -207,26 +211,37 @@ static void fc_game_run(fc_game *game) {
         } else game->fps_sample[game->fps_index] = (uint32_t)roundf(1.0f / delta_time);
 
         uint32_t total = 0;
-        for (uint32_t i = 0; i < game->fps_index; ++i)
+        for (uint32_t i = 0; i <= game->fps_index; ++i)
             total += game->fps_sample[i];
-        game->hud.fps = total / game->fps_index;
+        game->hud.fps = total / (game->fps_index + 1);
         if (game->fps_index != FPS_SAMPLE - 1)
             ++game->fps_index;
 
-        game->day_time += delta_time / DAY_LENGTH;
-        if (game->day_time >= 1.0f)
-            game->day_time -= 1.0f;
-        float sun = 0.5f - 0.5f * cosf(game->day_time * 2.0f * (float)M_PI);
+        if (!game->ren.paused) {
+            game->day_time += delta_time / DAY_LENGTH;
+            if (game->day_time >= 1.0f)
+                game->day_time -= 1.0f;
+            float sun = 0.5f - 0.5f * cosf(game->day_time * 2.0f * (float)M_PI);
 
-        game->world.global_light = (uint8_t)roundf(3.0f + 9.0f * sun);
-        game->ren.raster.options.sky_color = (gm_color){
-            (uint8_t)(GM_LIGHTBLUE.r * GM_CLAMP(sun, 0.2f, 1.0f)),
-            (uint8_t)(GM_LIGHTBLUE.g * GM_CLAMP(sun, 0.2f, 1.0f)),
-            (uint8_t)(GM_LIGHTBLUE.b * GM_CLAMP(sun, 0.2f, 1.0f)),
-            255
-        };
+            game->world.global_light = (uint8_t)roundf(3.0f + 9.0f * sun);
+            game->ren.raster.options.sky_color = (gm_color){
+                (uint8_t)(GM_LIGHTBLUE.r * GM_CLAMP(sun, 0.2f, 1.0f)),
+                (uint8_t)(GM_LIGHTBLUE.g * GM_CLAMP(sun, 0.2f, 1.0f)),
+                (uint8_t)(GM_LIGHTBLUE.b * GM_CLAMP(sun, 0.2f, 1.0f)),
+                255
+            };
+        }
 
         fc_render(&game->ren, &game->world, &game->world.player.cam, &game->hud);
+
+        if (target_frame_ns) {
+            next_frame += target_frame_ns;
+            uint64_t t = SDL_GetTicksNS();
+            if (t < next_frame)
+                SDL_DelayPrecise(next_frame - t);
+            else if (t - next_frame > target_frame_ns)
+                next_frame = t; // fell behind, don't try to catch up
+        }
     }
 }
 

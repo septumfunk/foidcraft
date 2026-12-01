@@ -14,6 +14,9 @@
 #define FC_MASK_SIZE \
     GM_MAX(FC_CHUNK_X * FC_CHUNK_Y, GM_MAX(FC_CHUNK_Y * FC_CHUNK_Z, FC_CHUNK_X * FC_CHUNK_Z))
 
+#define FC_SEA_LEVEL -1
+#define FC_TREE_CHANCE 150
+
 const fc_blockinfo FC_BLOCKDATA[FC_BLOCK_COUNT] = {
 #define BLOCK(name, string, emission, solid, ...) \
     {FC_BLOCK_##name, string, __VA_ARGS__, emission, solid},
@@ -21,9 +24,6 @@ const fc_blockinfo FC_BLOCKDATA[FC_BLOCK_COUNT] = {
 #undef BLOCK
 };
 
-static inline float frand(void) {
-    return (float)rand() / (float)RAND_MAX;
-}
 fc_chunkdata fc_chunk_new(fc_blockid fill) {
     size_t count =
         (size_t)FC_CHUNK_X *
@@ -37,6 +37,67 @@ fc_chunkdata fc_chunk_new(fc_blockid fill) {
         chunk[i] = (fc_block){fill, fc_blockdata(fill).emit};
 
     return chunk;
+}
+
+static fc_chunkdata fc_uniform[FC_BLOCK_COUNT];
+
+fc_chunkdata fc_chunk_uniform(fc_blockid fill) {
+    if (!fc_uniform[fill])
+        fc_uniform[fill] = fc_chunk_new(fill);
+    return fc_uniform[fill];
+}
+bool fc_chunk_isuniform(const fc_chunkdata chunk) {
+    return chunk == fc_uniform[chunk[0].id];
+}
+fc_chunkdata fc_chunk_copy(const fc_chunkdata chunk) {
+    size_t size = (size_t)FC_CHUNK_X * FC_CHUNK_Y * FC_CHUNK_Z * sizeof *chunk;
+    fc_chunkdata copy = malloc(size);
+    assert(copy);
+    memcpy(copy, chunk, size);
+    return copy;
+}
+
+static inline float fc_hash2(int32_t x, int32_t z, uint32_t seed) {
+    uint32_t h = (uint32_t)x * 374761393u + (uint32_t)z * 668265263u + seed * 144665u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return (float)((h ^ (h >> 16)) & 0xffffffu) / (float)0xffffffu;
+}
+static float fc_noise2(float x, float z, uint32_t seed) {
+    float fx0 = floorf(x), fz0 = floorf(z);
+    int32_t ix = (int32_t)fx0, iz = (int32_t)fz0;
+    float fx = x - fx0, fz = z - fz0;
+    fx = fx * fx * (3.0f - 2.0f * fx);
+    fz = fz * fz * (3.0f - 2.0f * fz);
+
+    float a = fc_hash2(ix, iz, seed), b = fc_hash2(ix + 1, iz, seed);
+    float c = fc_hash2(ix, iz + 1, seed), d = fc_hash2(ix + 1, iz + 1, seed);
+    return a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz;
+}
+static int32_t fc_terrain_height(int32_t x, int32_t z, uint32_t seed) {
+    float n = fc_noise2((float)x / 32.0f, (float)z / 32.0f, seed) * 0.7f
+        + fc_noise2((float)x / 8.0f, (float)z / 8.0f, seed + 1) * 0.3f;
+    int32_t h = FC_SEA_LEVEL + (int32_t)floorf((n - 0.4f) * 16.0f);
+    return GM_CLAMP(h, -FC_CHUNK_Y + 4, FC_CHUNK_Y - 8);
+}
+
+static void fc_tree(fc_world *world, gm_vec3i base) {
+    int32_t trunk = 4 + rand() % 3;
+    int32_t top = base.y + trunk - 1;
+
+    for (int32_t y = top - 2; y <= top + 1; ++y) {
+        int32_t r = y <= top - 1 ? 2 : 1;
+        for (int32_t dz = -r; dz <= r; ++dz) {
+            for (int32_t dx = -r; dx <= r; ++dx) {
+                if (abs(dx) == r && abs(dz) == r && (r == 1 ? y == top + 1 : rand() % 2))
+                    continue; // round off corners
+                gm_vec3i p = {base.x + dx, y, base.z + dz};
+                if (fc_world_getblock(world, p).id == FC_BLOCK_AIR)
+                    fc_world_setblock(world, p, fc_makeblock(FC_BLOCK_LEAVES));
+            }
+        }
+    }
+    for (int32_t y = base.y; y <= top; ++y)
+        fc_world_setblock(world, (gm_vec3i){base.x, y, base.z}, fc_makeblock(FC_BLOCK_LOG));
 }
 
 fc_world fc_world_generate(gm_vec3u size, gm_camera player_cam) {
@@ -53,7 +114,7 @@ fc_world fc_world_generate(gm_vec3u size, gm_camera player_cam) {
         .global_light = 12,
         .player = {
             .cam = player_cam,
-            .place_block = FC_BLOCK_LIGHT,
+            .place_block = FC_BLOCK_BRICK,
         },
     };
 
@@ -66,54 +127,50 @@ fc_world fc_world_generate(gm_vec3u size, gm_camera player_cam) {
         for (uint32_t cz = 0; cz < size.z; ++cz) {
             for (uint32_t cx = 0; cx < size.x; ++cx) {
                 size_t index = cx + size.x * (cz + size.z * cy);
-
-                fc_chunkdata chunk = fc_chunk_new(cy < size.y / 2 ? FC_BLOCK_AIR : FC_BLOCK_STONE);
-                assert(chunk);
-
-                if (cy == size.y / 2) {
-                    bool water = (rand() % 8) == 0;
-                    float px = 0.0f, pz = 0.0f, rx = 0.0f, rz = 0.0f, depth = 0.0f;
-                    if (water) {
-                        float maxr = (float)(FC_CHUNK_X < FC_CHUNK_Z ? FC_CHUNK_X : FC_CHUNK_Z) / 2.0f - 1.0f;
-                        rx = 1.5f + frand() * (maxr - 1.5f);
-                        rz = 1.5f + frand() * (maxr - 1.5f);
-                        px = 1.0f + rx + frand() * ((float)FC_CHUNK_X - 2.0f - 2.0f * rx);
-                        pz = 1.0f + rz + frand() * ((float)FC_CHUNK_Z - 2.0f - 2.0f * rz);
-                        depth = (float)(1 + rand() % 3);
-                    }
-
-                    for (uint32_t z = 0; z < FC_CHUNK_Z; ++z) {
-                        for (uint32_t x = 0; x < FC_CHUNK_X; ++x) {
-                            fc_chunk_setblock(chunk, (gm_vec3u){x, 0, z}, fc_makeblock(FC_BLOCK_GRASS));
-
-                            for (uint32_t y = 1; y <= 2; ++y) {
-                                fc_chunk_setblock(chunk, (gm_vec3u){x, y, z},
-                                    fc_makeblock(FC_BLOCK_DIRT));
-                            }
-
-                            if (water) {
-                                float dx = ((float)x + 0.5f - px) / rx;
-                                float dz = ((float)z + 0.5f - pz) / rz;
-                                float t = dx * dx + dz * dz;
-                                if (t < 1.0f) {
-                                    uint32_t d = (uint32_t)ceilf(depth * (1.0f - t));
-                                    for (uint32_t y = 0; y < d; ++y)
-                                        fc_chunk_setblock(chunk, (gm_vec3u){x, y, z}, fc_makeblock(FC_BLOCK_WATER));
-                                    fc_chunk_setblock(chunk, (gm_vec3u){x, d, z}, fc_makeblock(FC_BLOCK_DIRT));
-                                }
-                            }
-                        }
-                    }
-                }
-
-                world.chunks[index] = chunk;
+                world.chunks[index] = fc_chunk_uniform(cy < size.y / 2 ? FC_BLOCK_AIR : FC_BLOCK_STONE);
             }
         }
     }
 
+    uint32_t seed = (uint32_t)rand();
+    int32_t hx = (int32_t)size.x / 2 * FC_CHUNK_X, hz = (int32_t)size.z / 2 * FC_CHUNK_Z;
+    int32_t ex = (int32_t)size.x * FC_CHUNK_X - hx, ez = (int32_t)size.z * FC_CHUNK_Z - hz;
+
+    // terrain
+    for (int32_t z = -hz; z < ez; ++z) {
+        for (int32_t x = -hx; x < ex; ++x) {
+            int32_t h = fc_terrain_height(x, z, seed);
+            int32_t top = h > FC_SEA_LEVEL ? h : FC_SEA_LEVEL;
+            bool beach = h <= FC_SEA_LEVEL + 1;
+            for (int32_t y = h - 3; y <= top; ++y) {
+                fc_blockid id = y > h ? FC_BLOCK_WATER
+                    : y > h - 3 && beach ? FC_BLOCK_SAND
+                    : y == h ? FC_BLOCK_GRASS
+                    : y > h - 3 ? FC_BLOCK_DIRT
+                    : FC_BLOCK_STONE;
+                fc_world_setblock(&world, (gm_vec3i){x, y, z}, fc_makeblock(id));
+            }
+        }
+    }
+
+    // trees
+    for (int32_t z = -hz + 2; z < ez - 2; ++z) {
+        for (int32_t x = -hx + 2; x < ex - 2; ++x) {
+            if (abs(x) <= 2 && abs(z) <= 2) continue; // keep spawn clear
+            if (rand() % FC_TREE_CHANCE != 0) continue;
+
+            int32_t h = fc_terrain_height(x, z, seed);
+            if (h < FC_SEA_LEVEL) continue;
+            if (fc_world_getblock(&world, (gm_vec3i){x, h, z}).id != FC_BLOCK_GRASS) continue;
+            fc_tree(&world, (gm_vec3i){x, h + 1, z});
+        }
+    }
+
+    int32_t spawn = fc_terrain_height(0, 0, seed);
+    world.player.tf.position.y = (float)((spawn > FC_SEA_LEVEL ? spawn : FC_SEA_LEVEL) + 1);
+
     world.sky = malloc((size_t)size.x * FC_CHUNK_X * size.z * FC_CHUNK_Z * sizeof *world.sky);
     assert(world.sky);
-    int32_t hx = (int32_t)size.x / 2 * FC_CHUNK_X, hz = (int32_t)size.z / 2 * FC_CHUNK_Z;
     for (int32_t z = -hz; z < (int32_t)size.z * FC_CHUNK_Z - hz; ++z)
         for (int32_t x = -hx; x < (int32_t)size.x * FC_CHUNK_X - hx; ++x)
             fc_world_update_sky(&world, x, z);
@@ -122,6 +179,13 @@ fc_world fc_world_generate(gm_vec3u size, gm_camera player_cam) {
 }
 
 void fc_world_free(fc_world *world) {
+    size_t count = (size_t)world->size.x * world->size.y * world->size.z;
+    for (size_t i = 0; i < count; ++i) {
+        if (world->chunks && !fc_chunk_isuniform(world->chunks[i]))
+            free(world->chunks[i]);
+        if (world->chunk_meshes && world->chunk_meshes[i].generated)
+            free(world->chunk_meshes[i].mesh.tris);
+    }
     free(world->chunk_meshes);
     free(world->chunks);
     free(world->sky);
@@ -452,6 +516,8 @@ typedef struct {
 } fc_lightq;
 
 static void fc_lightq_push(fc_lightq *q, gm_vec3i pos, uint8_t light) {
+    if (q->head == q->tail)
+        q->head = q->tail = 0;
     if (q->tail == q->cap) {
         q->cap = q->cap ? q->cap * 2 : 1024;
         q->items = realloc(q->items, q->cap * sizeof(fc_lightnode));
