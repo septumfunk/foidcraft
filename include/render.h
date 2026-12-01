@@ -3,7 +3,7 @@
 
 #include "SDL3/SDL_render.h"
 #include <SDL3_ttf/SDL_ttf.h>
-#include "world.h"
+#include "pub/world.h"
 #include "log.h"
 #include <sf/str.h>
 #include <gamma/coord.h>

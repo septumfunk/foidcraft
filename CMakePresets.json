@@ -34,6 +34,22 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
       }
+    },
+    {
+      "name": "profile-mac",
+      "displayName": "Profile (Instruments)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/profile",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O2 -g -DNDEBUG -fno-omit-frame-pointer",
+        "CMAKE_PREFIX_PATH": "/opt/homebrew"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      }
     }
   ],
   "buildPresets": [
@@ -48,6 +64,10 @@
     {
       "name": "debug-desktop",
       "configurePreset": "debug-desktop"
+    },
+    {
+      "name": "profile-mac",
+      "configurePreset": "profile-mac"
     }
   ]
 }
