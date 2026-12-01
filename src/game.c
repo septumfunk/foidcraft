@@ -1,6 +1,5 @@
 #include "render.h"
 #include "ini.h"
-#include "world.h"
 #include <assert.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -185,8 +184,6 @@ static bool fc_game_create(fc_game *out) {
         .day_time = 0.3f,
     };
 
-    out->world.player.cam.filters.depth_shade.far =
-        out->ren.raster.options.render_distance * FC_CHUNK_Z;
     out->world.player.cam.transform.parent = &out->world.player.tf;
     fc_audio_init(out);
 

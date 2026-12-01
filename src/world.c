@@ -1,4 +1,4 @@
-#include "world.h"
+#include "pub/world.h"
 #include <SDL3/SDL.h>
 #include <assert.h>
 #include <time.h>
@@ -17,7 +17,7 @@
 const fc_blockinfo FC_BLOCKDATA[FC_BLOCK_COUNT] = {
 #define BLOCK(name, string, emission, solid, ...) \
     {FC_BLOCK_##name, string, __VA_ARGS__, emission, solid},
-#include "block.def"
+#include "pub/block.def"
 #undef BLOCK
 };
 
@@ -58,9 +58,6 @@ fc_world fc_world_generate(gm_vec3u size, gm_camera player_cam) {
     };
 
     world.player.cam.transform.position.y = 1.75f;
-    world.player.cam.filters.mask ^= GM_FILTER_DEPTHSHADE;
-    world.player.cam.filters.depth_shade.near = 0.01f;
-    world.player.cam.filters.depth_shade.strength = 0.3f;
     world.global_light = 3;
 
     assert(world.chunks);

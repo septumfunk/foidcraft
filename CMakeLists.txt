@@ -31,6 +31,7 @@ target_compile_options(${PROJECT_NAME} PRIVATE
   -Wformat=2
   -Wundef
   -Wnull-dereference
+  -Wno-unused-function
   $<$<CONFIG:Release>:-O3>
 )
 set_target_properties(${PROJECT_NAME} PROPERTIES
@@ -56,6 +57,12 @@ FetchContent_Declare(
   GIT_TAG master
 )
 FetchContent_MakeAvailable(gamma)
+# gamma static shaders
+target_compile_definitions(gamma PRIVATE
+  GM_STATIC_SHADERS=fc_light_shader
+  GM_STATIC_HEADER="shaders.h"
+)
+target_include_directories(gamma PRIVATE ${ROOT}/include/pub)
 
 # ini
 add_library(ini STATIC src/ini.c)
@@ -114,4 +121,9 @@ endif()
 
 if (CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
   set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -march=x86-64-v3 -mtune=generic -fno-math-errno")
+endif()
+if(APPLE)
+    add_custom_command(TARGET foidcraft POST_BUILD
+        COMMAND dsymutil $<TARGET_FILE:foidcraft> -o $<TARGET_FILE:foidcraft>.dSYM
+        COMMAND_EXPAND_LISTS)
 endif()
