@@ -34,12 +34,12 @@ either/or arguments, and variations will exist for arguments that can use arrays
 ## Functions
 ### `block` module
 `block.set(x:int, y:int, z:int, <id:int/name:string>)`
-`block.set(pos{3:int}, <id:int/name:string>)`
+`block.set(pos:{3:int}, <id:int/name:string>)`
 
-`block.get(pos{3:int}) : string`
+`block.get(pos:{3:int}) : string`
 
 `block.fill(x1:int, y1:int, z1:int, x2:int, y2:int, z2:int, <id:int/name:string>)`
-`block.fill(from{3:int}, to{3:int}, <id:int/name:string>)`
+`block.fill(from:{3:int}, to:{3:int}, <id:int/name:string>)`
 
 ### `script` module
 `script.run(name:string)`
