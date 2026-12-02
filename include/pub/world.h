@@ -203,7 +203,7 @@ fc_raycast fc_world_raycast(const fc_world *world, gm_vec3 o, gm_vec3 d, float m
 
 void fc_light_update(fc_world *world, gm_vec3i pos, uint8_t old);
 
-void fc_world_update_player(fc_world *world);
+void fc_world_update_player(fc_world *world, bool can_move);
 
 
 #endif // FC_WORLD_H

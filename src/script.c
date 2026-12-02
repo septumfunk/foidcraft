@@ -39,13 +39,13 @@ static inline gm_vec3i check_xyz(lua_State *L, int idx, int *next) {
         v.z = (int32_t)floor(luaL_checknumber(L, -1));
         lua_pop(L, 1);
 
-        *next = idx + 1;
+        if (next) *next = idx + 1;
     } else {
         v.x = (int32_t)floor(luaL_checknumber(L, idx));
         v.y = (int32_t)floor(luaL_checknumber(L, idx + 1));
         v.z = (int32_t)floor(luaL_checknumber(L, idx + 2));
 
-        *next = idx + 3;
+        if (next) *next = idx + 3;
     }
 
     return v;
@@ -72,7 +72,7 @@ static fc_blockid check_block_id(lua_State *L, int idx) {
 static int l_block_get(lua_State *L) {
     gm_vec3i p = check_xyz(L, 1, NULL);
     lua_pushstring(L, FC_BLOCKDATA[fc_world_getblock(world_of(L), p).id].string);
-    return 1;
+    return 0;
 }
 
 static int l_block_set(lua_State *L) {
@@ -89,7 +89,7 @@ static int l_block_set(lua_State *L) {
 }
 
 static int l_block_fill(lua_State *L) {
-    int i = 0;
+    int i = 1;
     gm_vec3i p = check_xyz(L, i, &i);
     gm_vec3i t = check_xyz(L, i, &i);
     fc_blockid id = check_block_id(L, i);
@@ -177,10 +177,10 @@ static inline void fc_api_toscr(fc_api *api) {
     lua_getglobal(L, "player");
 
     // Position
-    push_vec3i(L, (gm_vec3i){
-        (int32_t)world->player.tf.position.x,
-        (int32_t)world->player.tf.position.y,
-        (int32_t)world->player.tf.position.z
+    push_vec3(L, (gm_vec3){
+        world->player.tf.position.x,
+        world->player.tf.position.y,
+        world->player.tf.position.z
     });
     lua_setfield(L, -2, "pos");
 
@@ -225,6 +225,23 @@ static inline gm_vec3i read_vec3i(lua_State *L, int idx) {
 
     return v;
 }
+static inline gm_vec3 read_vec3(lua_State *L, int idx) {
+    gm_vec3 v;
+
+    lua_rawgeti(L, idx, 1);
+    v.x = (float)luaL_checknumber(L, -1);
+    lua_pop(L, 1);
+
+    lua_rawgeti(L, idx, 2);
+    v.y = (float)luaL_checknumber(L, -1);
+    lua_pop(L, 1);
+
+    lua_rawgeti(L, idx, 3);
+    v.z = (float)luaL_checknumber(L, -1);
+    lua_pop(L, 1);
+
+    return v;
+}
 
 static void fc_api_fromscr(fc_api *api) {
     lua_State *L = api->s;
@@ -234,25 +251,42 @@ static void fc_api_fromscr(fc_api *api) {
 
     // Position
     lua_getfield(L, -1, "pos");
-    gm_vec3i pos = read_vec3i(L, -1);
+    gm_vec3 pos = read_vec3(L, -1);
     lua_pop(L, 1);
 
-    world->player.tf.position = (gm_vec3){
-        (float)pos.x,
-        (float)pos.y,
-        (float)pos.z
+    gm_vec3 new_pos = {
+        pos.x,
+        pos.y,
+        pos.z
     };
+    gm_vec3 old_pos = world->player.tf.position;
 
-    // Rotation
+    if (new_pos.x != old_pos.x ||
+        new_pos.y != old_pos.y ||
+        new_pos.z != old_pos.z) {
+        world->player.tf.position = new_pos;
+        world->player.velocity = GM_VEC3_NULL;
+        world->player.grounded = false;
+    }
+
+    // Position
     lua_getfield(L, -1, "rot");
-    gm_vec3i rot = read_vec3i(L, -1);
+    gm_vec3 rot = read_vec3(L, -1);
     lua_pop(L, 1);
 
-    world->player.tf.rotation = (gm_vec3){
-        (float)rot.x,
-        (float)rot.y,
-        (float)rot.z
+    gm_vec3 new_rot = {
+        rot.x,
+        rot.y,
+        rot.z
     };
+    gm_vec3 old_rot = world->player.tf.rotation;
+
+    if (new_rot.x != old_rot.x ||
+        new_rot.y != old_rot.y ||
+        new_rot.z != old_rot.z)
+        world->player.tf.rotation = new_rot;
+
+    lua_pop(L, 1);
 }
 
 typedef struct { const char *name; int value; } mod_int;
@@ -293,6 +327,7 @@ fc_ex fc_api_init(fc_world *world, char *scr_folder, fc_api *out) {
 
     luaL_sandbox(s);
     luaL_sandboxthread(s);
+    lua_setsafeenv(s, LUA_GLOBALSINDEX, 0);
 
     lua_createtable(s, 0, 3);
     lua_setglobal(s, "player");

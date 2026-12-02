@@ -227,9 +227,7 @@ static void fc_game_run(fc_game *game) {
 
         fc_renderer_update(&game->ren);
         if (!game->ren.open) break;
-
-        if (!game->ren.prompt.focused)
-            fc_world_update_player(&game->world);
+        fc_world_update_player(&game->world, !game->ren.prompt.focused);
 
         if (game->fps_index == FPS_SAMPLE - 1) {
             memmove(game->fps_sample, game->fps_sample + 1, sizeof(uint32_t) * (FPS_SAMPLE - 1));

@@ -200,15 +200,16 @@ fc_ex fc_prompt_open(fc_renderer *ren) {
 }
 
 void fc_prompt_close(fc_renderer *ren) {
-    SDL_DestroyRenderer(ren->prompt.ren);
-    SDL_DestroyWindow(ren->prompt.handle);
-    ren->prompt.open = false;
-    ren->prompt.written = 0;
-    free(ren->prompt.text);
-
     if (ren->prompt.focused)
         SDL_StopTextInput(ren->prompt.handle);
+    SDL_DestroyRenderer(ren->prompt.ren);
+    SDL_DestroyWindow(ren->prompt.handle);
+
+    ren->prompt.open = false;
+    ren->prompt.written = 0;
+    ren->prompt.caret = GM_VEC2U_NULL;
     ren->prompt.focused = false;
+    free(ren->prompt.text);
 
     SDL_SetWindowRelativeMouseMode(ren->window.handle, !ren->paused);
 }
@@ -265,39 +266,57 @@ void fc_renderer_update(fc_renderer *ren) {
                     size_t len = strlen(event.text.text);
                     if (ren->prompt.written + len <= ren->prompt.options.max_text) {
                         memmove(
-                            ren->prompt.text + ind + 2,
-                            ren->prompt.text + ind + 1,
-                            ren->prompt.written - ind
-                        );
-                        memmove(
+                            ren->prompt.text + ind + len,
                             ren->prompt.text + ind,
-                            event.text.text,
-                            len
+                            ren->prompt.written - ind + 1
                         );
+                        memcpy(ren->prompt.text + ind, event.text.text, len);
                         ren->prompt.written += len;
-                        ren->prompt.caret.x += len;
-                        ren->prompt.text[ren->prompt.written] = '\0';
+                        ren->prompt.caret.x += (uint32_t)len;
                     }
                     break;
                 }
                 case SDL_EVENT_KEY_DOWN: {
                     if (event.key.key == SDLK_BACKSPACE) {
-                        if (ren->prompt.written == 0) break;
+                        size_t ind;
+                        if (!fc_prompt_get_caret_index(ren, &ind) || ind == 0)
+                            break;
 
-                        ren->prompt.text[--ren->prompt.written] = 0;
+                        memmove(
+                            ren->prompt.text + ind - 1,
+                            ren->prompt.text + ind,
+                            ren->prompt.written - ind + 1
+                        );
+
+                        --ren->prompt.written;
+
                         if (ren->prompt.caret.x == 0) {
-                            if (ren->prompt.caret.y == 0) break;
-
+                            --ren->prompt.caret.y;
                             uint32_t len;
-                            fc_prompt_get_line(ren, --ren->prompt.caret.y, &len);
-                            ren->prompt.scroll = GM_MIN(ren->prompt.scroll, ren->prompt.caret.y);
+                            fc_prompt_get_line(ren, ren->prompt.caret.y, &len);
                             ren->prompt.caret.x = len;
-                        } else --ren->prompt.caret.x;
+                            ren->prompt.scroll = GM_MIN(ren->prompt.scroll, ren->prompt.caret.y);
+                        } else {
+                            --ren->prompt.caret.x;
+                        }
                     }
                     if (event.key.key == SDLK_RETURN) {
-                        ren->prompt.text[ren->prompt.written++] = '\n';
+                        size_t ind;
+                        if (!fc_prompt_get_caret_index(ren, &ind) ||
+                            ren->prompt.written >= ren->prompt.options.max_text)
+                            break;
+
+                        memmove(
+                            ren->prompt.text + ind + 1,
+                            ren->prompt.text + ind,
+                            ren->prompt.written - ind + 1
+                        );
+
+                        ren->prompt.text[ind] = '\n';
+                        ++ren->prompt.written;
                         ren->prompt.caret.x = 0;
                         ++ren->prompt.caret.y;
+
                         if (ren->prompt.caret.y - ren->prompt.scroll >= ren->prompt.scroll_thresh)
                             ++ren->prompt.scroll;
                     }
@@ -355,7 +374,7 @@ void fc_renderer_update(fc_renderer *ren) {
                         memmove(
                             ren->prompt.text + idx + 2,
                             ren->prompt.text + idx,
-                            ren->prompt.written - idx
+                            ren->prompt.written - idx + 1
                         );
                         ren->prompt.text[idx] = ' ';
                         ren->prompt.text[idx+1] = ' ';

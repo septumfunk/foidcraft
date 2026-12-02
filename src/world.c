@@ -776,8 +776,7 @@ static void fc_block_selection(fc_world *world) {
         }
     }
 }
-void fc_world_update_player(fc_world *world) {
-
+void fc_world_update_player(fc_world *world, bool can_move) {
     float delta_time = (float)SDL_GetTicksNS() / 1e9f;
     static uint64_t last_time = 0;
     uint64_t now = SDL_GetTicksNS();
@@ -789,20 +788,22 @@ void fc_world_update_player(fc_world *world) {
     const bool *keys = SDL_GetKeyboardState(NULL);
 
     static bool flying_key = false;
-    if (keys[SDL_SCANCODE_V] && !flying_key) {
+    if (can_move && keys[SDL_SCANCODE_V] && !flying_key) {
         world->player.flying = !world->player.flying;
         world->player.velocity.y = 0.0f;
     }
     flying_key = keys[SDL_SCANCODE_V];
+
     static bool bl_key = false;
-    if (keys[SDL_SCANCODE_Q] && !bl_key) {
+    if (can_move && keys[SDL_SCANCODE_Q] && !bl_key) {
         world->player.place_block--;
         if (world->player.place_block == FC_BLOCK_AIR)
             world->player.place_block = FC_BLOCK_COUNT - 1;
     }
     bl_key = keys[SDL_SCANCODE_Q];
+
     static bool br_key = false;
-    if (keys[SDL_SCANCODE_E] && !br_key) {
+    if (can_move && keys[SDL_SCANCODE_E] && !br_key) {
         world->player.place_block++;
         if (world->player.place_block == FC_BLOCK_COUNT)
             world->player.place_block = FC_BLOCK_AIR + 2;
@@ -811,29 +812,37 @@ void fc_world_update_player(fc_world *world) {
 
     gm_vec3 move = GM_VEC3_NULL;
 
-    move.x = delta_time * 6.0f *
-        ((float)keys[SDL_SCANCODE_D] - (float)keys[SDL_SCANCODE_A]);
+    if (can_move) {
+        move.x = delta_time * 6.0f *
+            ((float)keys[SDL_SCANCODE_D] - (float)keys[SDL_SCANCODE_A]);
 
-    move.z = delta_time * 6.0f *
-        ((float)keys[SDL_SCANCODE_W] - (float)keys[SDL_SCANCODE_S]);
+        move.z = delta_time * 6.0f *
+            ((float)keys[SDL_SCANCODE_W] - (float)keys[SDL_SCANCODE_S]);
 
-    float mouse_x, mouse_y;
-    SDL_GetRelativeMouseState(&mouse_x, &mouse_y);
+        float mouse_x, mouse_y;
+        SDL_GetRelativeMouseState(&mouse_x, &mouse_y);
 
-    world->player.tf.rotation.y += mouse_x * 0.15f;
-    world->player.cam.transform.rotation.x += mouse_y * 0.15f;
+        world->player.tf.rotation.y += mouse_x * 0.15f;
+        world->player.cam.transform.rotation.x += mouse_y * 0.15f;
 
-    if (world->player.cam.transform.rotation.x > 89.0f)
-        world->player.cam.transform.rotation.x = 89.0f;
-    if (world->player.cam.transform.rotation.x < -89.0f)
-        world->player.cam.transform.rotation.x = -89.0f;
+        if (world->player.cam.transform.rotation.x > 89.0f)
+            world->player.cam.transform.rotation.x = 89.0f;
+        if (world->player.cam.transform.rotation.x < -89.0f)
+            world->player.cam.transform.rotation.x = -89.0f;
+    } else {
+        float mouse_x, mouse_y;
+        SDL_GetRelativeMouseState(&mouse_x, &mouse_y);
+    }
 
     if (world->player.flying) {
-        float movey = (float)keys[SDL_SCANCODE_SPACE] -
-            (float)keys[SDL_SCANCODE_LSHIFT];
+        if (can_move) {
+            float movey = (float)keys[SDL_SCANCODE_SPACE] -
+                (float)keys[SDL_SCANCODE_LSHIFT];
 
-        move.y += delta_time * 5.0f * movey;
-        gm_transform_move(&world->player.tf, move);
+            move.y += delta_time * 5.0f * movey;
+            gm_transform_move(&world->player.tf, move);
+        }
+
         fc_block_selection(world);
         return;
     }
@@ -849,20 +858,18 @@ void fc_world_update_player(fc_world *world) {
     if (in_water) {
         world->player.velocity.y -= GRAVITY * 0.2f * delta_time;
 
-        if (keys[SDL_SCANCODE_SPACE])
+        if (can_move && keys[SDL_SCANCODE_SPACE])
             world->player.velocity.y = SWIM_SPEED;
 
         world->player.velocity.y = fmaxf(world->player.velocity.y, -SWIM_SPEED);
     } else {
         world->player.velocity.y -= GRAVITY * delta_time;
 
-        if (world->player.grounded && keys[SDL_SCANCODE_SPACE])
+        if (can_move && world->player.grounded && keys[SDL_SCANCODE_SPACE])
             world->player.velocity.y = JUMP_SPEED;
 
         world->player.velocity.y = fmaxf(world->player.velocity.y, -MAX_FALL);
     }
-
-    gm_vec3 walk = gm_vec3_roty(move, world->player.tf.rotation.y);
 
     float dy = world->player.velocity.y * delta_time;
     float moved_y = fc_sweep(world, pos, 1, dy);
@@ -872,8 +879,11 @@ void fc_world_update_player(fc_world *world) {
     if (moved_y != dy)
         world->player.velocity.y = 0.0f;
 
-    fc_sweep(world, pos, 0, walk.x);
-    fc_sweep(world, pos, 2, walk.z);
+    if (can_move) {
+        gm_vec3 walk = gm_vec3_roty(move, world->player.tf.rotation.y);
+        fc_sweep(world, pos, 0, walk.x);
+        fc_sweep(world, pos, 2, walk.z);
+    }
 
     fc_block_selection(world);
 }
