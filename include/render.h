@@ -33,8 +33,15 @@ typedef struct {
     fc_window_flags flags;
     uint32_t scale;
 } fc_windowoptions;
-
 typedef struct {
+    sf_str title;
+    size_t max_text;
+    float font_size;
+    gm_vec2u initial_text_size;
+    float line_height;
+} fc_promptoptions;
+
+typedef struct fc_renderer {
     bool open, paused;
     struct {
         fc_renderoptions options;
@@ -53,6 +60,25 @@ typedef struct {
         char hud_tl[FC_WINDOW_HUDSIZE_TL];
         char hud_bl[FC_WINDOW_HUDSIZE_BL];
     } window;
+
+    struct {
+        fc_promptoptions options;
+
+        bool open, focused;
+        SDL_Window *handle;
+        SDL_Renderer *ren;
+        TTF_Font *code_font;
+
+        char *text;
+        size_t written;
+
+        gm_vec2u caret;
+        uint32_t scroll;
+        uint32_t scroll_thresh;
+
+        void *load;
+        void (*on_run)(struct fc_renderer *);
+    } prompt;
 } fc_renderer;
 
 #define EXPECTED_NAME fc_renderer_ex
@@ -61,10 +87,19 @@ typedef struct {
 #include <sf/containers/expected.h>
 fc_renderer_ex fc_renderer_new(
     fc_renderoptions r_options,
-    fc_windowoptions w_options
+    fc_windowoptions w_options,
+    fc_promptoptions p_options
 );
 void fc_renderer_close(fc_renderer *renderer);
 void fc_renderer_resize(fc_renderer *renderer, gm_vec2u resolution);
+
+fc_ex fc_prompt_open(fc_renderer *renderer);
+void fc_prompt_close(fc_renderer *renderer);
+static inline void fc_prompt_clear(fc_renderer *renderer) {
+    memset(renderer->prompt.text, 0, renderer->prompt.options.max_text);
+    renderer->prompt.written = 0;
+    renderer->prompt.caret = (gm_vec2u){0, 0};
+}
 
 void fc_draw_text(
     fc_renderer *ren,

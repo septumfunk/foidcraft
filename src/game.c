@@ -1,5 +1,8 @@
+#include "log.h"
 #include "render.h"
 #include "ini.h"
+#include "script.h"
+#include "sf/str.h"
 #include <assert.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -31,6 +34,8 @@ typedef struct {
     MIX_Mixer *mixer;
     MIX_Track *track;
     MIX_Audio *music;
+
+    fc_api scr_api;
 } fc_game;
 
 static fc_config fc_game_config(void) {
@@ -156,6 +161,14 @@ static void fc_audio_init(fc_game *game) {
         fc_log_err(stderr, "MIX_PlayTrack: %s", SDL_GetError());
 }
 
+static void fc_prompt_on_run(fc_renderer *ren) {
+    fc_api *api = ren->prompt.load;
+    fc_ex ex = fc_api_runcode(api, "=prompt", ren->prompt.text);
+    if (!ex.is_ok) {
+        fc_err_print(stderr, ex.err);
+        sf_str_free(ex.err.specific);
+    }
+}
 static bool fc_game_create(fc_game *out) {
     fc_config conf = fc_game_config();
     if (!conf.loaded) return false;
@@ -168,11 +181,16 @@ static bool fc_game_create(fc_game *out) {
         sf_str_cdup("Foidcraft Lite"),
         FC_WINDOW_MOUSELOCK,
         conf.scale
+    }, (fc_promptoptions) {
+        sf_str_cdup("Foidcraft Prompt"),
+        2048, 12.0f, {60, 30}, 1.2f
     });
     if (!ex.is_ok) {
         fc_err_print(stderr, ex.err);
         return false;
     }
+    ex.ok.prompt.on_run = fc_prompt_on_run;
+    ex.ok.prompt.load = &out->scr_api;
 
     *out = (fc_game) {
         .config = conf,
@@ -182,6 +200,12 @@ static bool fc_game_create(fc_game *out) {
         .hud = {0},
         .day_time = 0.3f,
     };
+    fc_ex api_ex = fc_api_init(&out->world, "scr", &out->scr_api);
+    if (!api_ex.is_ok) {
+        fc_err_print(stderr, api_ex.err);
+        fc_world_free(&out->world);
+        return false;
+    }
 
     out->world.player.cam.transform.parent = &out->world.player.tf;
     fc_audio_init(out);
@@ -203,7 +227,9 @@ static void fc_game_run(fc_game *game) {
 
         fc_renderer_update(&game->ren);
         if (!game->ren.open) break;
-        fc_world_update_player(&game->world);
+
+        if (!game->ren.prompt.focused)
+            fc_world_update_player(&game->world);
 
         if (game->fps_index == FPS_SAMPLE - 1) {
             memmove(game->fps_sample, game->fps_sample + 1, sizeof(uint32_t) * (FPS_SAMPLE - 1));

@@ -7,7 +7,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 set(LIBRARY_TYPE STATIC)
 set(ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 
-project(foidcraft C)
+project(foidcraft C CXX)
 
 # -- Executable
 
@@ -15,6 +15,7 @@ add_executable(${PROJECT_NAME}
   src/game.c
   src/log.c
   src/render.c
+  src/script.c
   src/world.c
 )
 target_include_directories(${PROJECT_NAME} PUBLIC ${ROOT}/include)
@@ -101,7 +102,26 @@ FetchContent_Declare(SDL3_mixer
 )
 FetchContent_MakeAvailable(SDL3_mixer)
 
-target_link_libraries(${PROJECT_NAME} PRIVATE sf-std gamma ini SDL3::SDL3 SDL3_ttf::SDL3_ttf SDL3_mixer::SDL3_mixer)
+# luau
+include(FetchContent)
+set(LUAU_BUILD_CLI OFF CACHE BOOL "" FORCE)
+set(LUAU_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(luau
+  GIT_REPOSITORY https://github.com/luau-lang/luau.git
+  GIT_TAG 0.748
+  GIT_SHALLOW TRUE
+  EXCLUDE_FROM_ALL
+  SYSTEM
+)
+FetchContent_MakeAvailable(luau)
+target_compile_definitions(Luau.VM PRIVATE "LUA_API=extern \"C\"" LUA_USE_LONGJMP=1)
+target_compile_definitions(Luau.Compiler PRIVATE "LUACODE_API=extern \"C\"")
+
+target_link_libraries(${PROJECT_NAME} PRIVATE
+  sf-std gamma ini
+  SDL3::SDL3 SDL3_ttf::SDL3_ttf SDL3_mixer::SDL3_mixer
+  Luau.VM Luau.Compiler
+)
 
 # Sanitizer suite
 option(ENABLE_SANITIZERS "Enable sanitizers" OFF)

@@ -1,11 +1,21 @@
 #include "render.h"
 #include "SDL3/SDL_events.h"
+#include "SDL3/SDL_keyboard.h"
+#include "SDL3/SDL_keycode.h"
 #include "SDL3/SDL_render.h"
+#include "SDL3/SDL_video.h"
 #include "gamma/coord.h"
 #include "gamma/render.h"
+#include "log.h"
 #include "pub/shaders.h"
 #include <assert.h>
+#include <stdio.h>
 #include <stdlib.h>
+
+#define PROMPT_PADDING 8
+#define PROMPT_BORDER 8
+#define PROMPT_TOPPAD 16
+#define PROMPT_LINE_PADDING 64
 
 static inline SDL_Texture *fc_fb_tex(fc_renderer *ren) {
     SDL_Texture *tex = SDL_CreateTexture(
@@ -78,7 +88,8 @@ static void sdl_log_silent(
 static bool sdl_is_init = false;
 fc_renderer_ex fc_renderer_new(
     fc_renderoptions r_options,
-    fc_windowoptions w_options
+    fc_windowoptions w_options,
+    fc_promptoptions p_options
 ) {
     if (!sdl_is_init && (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) || !TTF_Init()))
         return fc_renderer_ex_err(fc_err(FC_SDL_INIT_FAIL, sf_own(SDL_GetError())));
@@ -98,11 +109,16 @@ fc_renderer_ex fc_renderer_new(
         .window = {
             .options = w_options,
         },
+        .prompt = {
+            .options = p_options,
+        }
     };
 
     ren.window.hud_font = TTF_OpenFont("assets/font.ttf", 16.0f);
+    ren.prompt.code_font = TTF_OpenFont("assets/font.ttf", p_options.font_size);
     sdl_is_init = true;
 
+    // Window
     gm_vec2i w_size = {
         (int)(r_options.resolution.x * w_options.scale),
         (int)(r_options.resolution.y * w_options.scale),
@@ -140,15 +156,254 @@ void fc_renderer_resize(fc_renderer *renderer, gm_vec2u resolution) {
     renderer->raster.fb = gm_framebuffer_alloc(resolution, renderer->raster.options.sky_color);
 }
 
+fc_ex fc_prompt_open(fc_renderer *ren) {
+    fc_promptoptions p_options = ren->prompt.options;
+
+    int line_height = TTF_GetFontLineSkip(ren->prompt.code_font);
+    int char_width, char_height;
+    TTF_GetStringSize(
+        ren->prompt.code_font,
+        "M",
+        0,
+        &char_width,
+        &char_height
+    );
+
+    gm_vec2i p_size = {
+        (int)(p_options.initial_text_size.x * (uint32_t)char_width)
+            + PROMPT_PADDING * 2 + PROMPT_BORDER * 2,
+
+        (int)(p_options.initial_text_size.y * (uint32_t)line_height)
+            + PROMPT_PADDING * 2 + PROMPT_BORDER * 2
+            + line_height + PROMPT_PADDING
+    };
+    if (!(ren->prompt.handle = SDL_CreateWindow(
+        p_options.title.c_str,
+        p_size.x,
+        p_size.y,
+        fc_tosdl(FC_WINDOW_RESIZABLE)
+    ))) return fc_ex_err(fc_err(FC_SDL_WINDOW_FAIL, sf_own(SDL_GetError())));
+
+    ren->prompt.ren = SDL_CreateRenderer(ren->prompt.handle, NULL);
+    if (ren->prompt.ren == NULL) {
+        SDL_DestroyWindow(ren->prompt.handle);
+        return fc_ex_err(fc_err(FC_SDL_REN_FAIL, sf_own(SDL_GetError())));
+    }
+
+    ren->prompt.open = true;
+    ren->prompt.focused = true;
+    ren->prompt.text = calloc(ren->prompt.options.max_text + 1, sizeof(char));
+    SDL_SetWindowRelativeMouseMode(ren->window.handle, false);
+
+    SDL_StartTextInput(ren->prompt.handle);
+    return fc_ex_ok();
+}
+
+void fc_prompt_close(fc_renderer *ren) {
+    SDL_DestroyRenderer(ren->prompt.ren);
+    SDL_DestroyWindow(ren->prompt.handle);
+    ren->prompt.open = false;
+    ren->prompt.written = 0;
+    free(ren->prompt.text);
+
+    if (ren->prompt.focused)
+        SDL_StopTextInput(ren->prompt.handle);
+    ren->prompt.focused = false;
+
+    SDL_SetWindowRelativeMouseMode(ren->window.handle, !ren->paused);
+}
+
+static inline char *fc_prompt_get_line(
+    fc_renderer *ren,
+    uint32_t y,
+    uint32_t *length
+) {
+    char *line = ren->prompt.text;
+    char *end = line + ren->prompt.written;
+    for (uint32_t i = 0; i < y; ++i) {
+        char *newline = memchr(line, '\n', (size_t)(end - line));
+        if (!newline)
+            return NULL;
+        line = newline + 1;
+    }
+
+    char *newline = memchr(line, '\n', (size_t)(end - line));
+    *length = newline
+        ? (uint32_t)(newline - line)
+        : (uint32_t)(end - line);
+
+    return line;
+}
+static inline bool fc_prompt_get_caret_index(
+    fc_renderer *ren,
+    size_t *index
+) {
+    uint32_t length;
+    char *line = fc_prompt_get_line(
+        ren,
+        ren->prompt.caret.y,
+        &length
+    );
+
+    if (!line || ren->prompt.caret.x > length)
+        return false;
+
+    *index = (size_t)(line - ren->prompt.text) + ren->prompt.caret.x;
+    return true;
+}
+
 void fc_renderer_update(fc_renderer *ren) {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
+        SDL_Window *from = SDL_GetWindowFromEvent(&event);
+        if (ren->prompt.open && from == ren->prompt.handle) {
+            switch (event.type) {
+                case SDL_EVENT_TEXT_INPUT: {
+                    size_t ind;
+                    if (!fc_prompt_get_caret_index(ren, &ind)) break;
+
+                    size_t len = strlen(event.text.text);
+                    if (ren->prompt.written + len <= ren->prompt.options.max_text) {
+                        memmove(
+                            ren->prompt.text + ind + 2,
+                            ren->prompt.text + ind + 1,
+                            ren->prompt.written - ind
+                        );
+                        memmove(
+                            ren->prompt.text + ind,
+                            event.text.text,
+                            len
+                        );
+                        ren->prompt.written += len;
+                        ren->prompt.caret.x += len;
+                        ren->prompt.text[ren->prompt.written] = '\0';
+                    }
+                    break;
+                }
+                case SDL_EVENT_KEY_DOWN: {
+                    if (event.key.key == SDLK_BACKSPACE) {
+                        if (ren->prompt.written == 0) break;
+
+                        ren->prompt.text[--ren->prompt.written] = 0;
+                        if (ren->prompt.caret.x == 0) {
+                            if (ren->prompt.caret.y == 0) break;
+
+                            uint32_t len;
+                            fc_prompt_get_line(ren, --ren->prompt.caret.y, &len);
+                            ren->prompt.scroll = GM_MIN(ren->prompt.scroll, ren->prompt.caret.y);
+                            ren->prompt.caret.x = len;
+                        } else --ren->prompt.caret.x;
+                    }
+                    if (event.key.key == SDLK_RETURN) {
+                        ren->prompt.text[ren->prompt.written++] = '\n';
+                        ren->prompt.caret.x = 0;
+                        ++ren->prompt.caret.y;
+                        if (ren->prompt.caret.y - ren->prompt.scroll >= ren->prompt.scroll_thresh)
+                            ++ren->prompt.scroll;
+                    }
+                    if (event.key.key == SDLK_LEFT) {
+                        if (ren->prompt.caret.x == 0) {
+                            if (ren->prompt.caret.y == 0) break;
+
+                            uint32_t len;
+                            fc_prompt_get_line(ren, --ren->prompt.caret.y, &len);
+                            ren->prompt.caret.x = len;
+                        } else --ren->prompt.caret.x;
+                    }
+                    if (event.key.key == SDLK_RIGHT) {
+                        uint32_t len;
+                        size_t ind;
+
+                        gm_vec2u bcaret = ren->prompt.caret;
+                        fc_prompt_get_line(ren, ren->prompt.caret.y, &len);
+                        if (ren->prompt.caret.x == len) {
+                            ++ren->prompt.caret.y;
+                            ren->prompt.caret.x = 0;
+                        } else ++ren->prompt.caret.x;
+
+                        if (!fc_prompt_get_caret_index(ren, &ind))
+                            ren->prompt.caret = bcaret;
+                    }
+                    if (event.key.key == SDLK_UP) {
+                        uint32_t len;
+                        if (!fc_prompt_get_line(ren, ren->prompt.caret.y - 1, &len))
+                            break;
+                        --ren->prompt.caret.y;
+                        ren->prompt.scroll = GM_MIN(ren->prompt.scroll, ren->prompt.caret.y);
+                        ren->prompt.caret.x = GM_MIN(len, ren->prompt.caret.x);
+                    }
+                    if (event.key.key == SDLK_DOWN) {
+                        uint32_t len;
+                        if (!fc_prompt_get_line(ren, ren->prompt.caret.y + 1, &len))
+                            break;
+                        ++ren->prompt.caret.y;
+                        if (ren->prompt.caret.y - ren->prompt.scroll >= ren->prompt.scroll_thresh)
+                            ++ren->prompt.scroll;
+                        ren->prompt.caret.x = GM_MIN(len, ren->prompt.caret.x);
+                    }
+                    if (event.key.key == SDLK_TAB) {
+                        gm_vec2u cb = ren->prompt.caret;
+                        ren->prompt.caret.x = 0;
+                        size_t idx;
+                        if (ren->prompt.written + 2 > ren->prompt.options.max_text ||
+                            !fc_prompt_get_caret_index(ren, &idx)) {
+                            ren->prompt.caret = cb;
+                            break;
+                        }
+                        ren->prompt.caret = cb;
+
+                        memmove(
+                            ren->prompt.text + idx + 2,
+                            ren->prompt.text + idx,
+                            ren->prompt.written - idx
+                        );
+                        ren->prompt.text[idx] = ' ';
+                        ren->prompt.text[idx+1] = ' ';
+                        ren->prompt.caret.x += 2;
+                        ren->prompt.written += 2;
+                    }
+
+                    if (((event.key.mod & SDL_KMOD_CTRL) || (event.key.mod & SDL_KMOD_GUI)) &&
+                        event.key.key == SDLK_R) {
+                        ren->prompt.on_run(ren);
+                    }
+                    if (((event.key.mod & SDL_KMOD_CTRL) || (event.key.mod & SDL_KMOD_GUI)) &&
+                        event.key.key == SDLK_K) {
+                        fc_prompt_clear(ren);
+                    }
+                    break;
+                }
+                case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+                    if (ren->window.options.flags & FC_WINDOW_MOUSELOCK)
+                        SDL_SetWindowRelativeMouseMode(ren->window.handle, false);
+                    if (!ren->prompt.focused)
+                        SDL_StartTextInput(ren->prompt.handle);
+                    ren->prompt.focused = true;
+                    break;
+                }
+                case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+                    fc_prompt_close(ren);
+                    return;
+                default: break;
+            }
+            continue;
+        }
+
         switch (event.type) {
             case SDL_EVENT_KEY_DOWN: {
                 if (event.key.key == SDLK_ESCAPE) {
                     ren->paused = !ren->paused;
                     if (ren->window.options.flags & FC_WINDOW_MOUSELOCK)
                         SDL_SetWindowRelativeMouseMode(ren->window.handle, !ren->paused);
+                }
+                if (event.key.key == SDLK_GRAVE) {
+                    if (ren->prompt.open)
+                        fc_prompt_close(ren);
+                    else {
+                        fc_ex ex = fc_prompt_open(ren);
+                        if (!ex.is_ok)
+                            fc_err_print(stderr, ex.err);
+                    }
                 }
                 if (event.key.key == SDLK_1)
                     ren->raster.options.passes ^= GM_PASS_WIREFRAME;
@@ -161,6 +416,9 @@ void fc_renderer_update(fc_renderer *ren) {
             case SDL_EVENT_MOUSE_BUTTON_DOWN: {
                 if (ren->window.options.flags & FC_WINDOW_MOUSELOCK)
                     SDL_SetWindowRelativeMouseMode(ren->window.handle, !ren->paused);
+                if (ren->prompt.focused)
+                    SDL_StopTextInput(ren->prompt.handle);
+                ren->prompt.focused = false;
                 break;
             }
             case SDL_EVENT_QUIT: ren->open = false; return;
@@ -279,8 +537,8 @@ static inline char *fc_strndup(const char *str, size_t len) {
 
     return copy;
 }
-void fc_draw_text(
-    fc_renderer *ren,
+static void fc_draw_text_raw(
+    SDL_Renderer *ren,
     TTF_Font *font,
     const char *text,
     float x, float y
@@ -296,7 +554,7 @@ void fc_draw_text(
         free(line);
 
         if (surface) {
-            SDL_Texture *texture = SDL_CreateTextureFromSurface(ren->window.ren, surface);
+            SDL_Texture *texture = SDL_CreateTextureFromSurface(ren, surface);
             if (texture) {
                 SDL_FRect dst = {
                     x, y,
@@ -304,7 +562,7 @@ void fc_draw_text(
                     (float)surface->h
                 };
 
-                SDL_RenderTexture(ren->window.ren, texture, NULL, &dst);
+                SDL_RenderTexture(ren, texture, NULL, &dst);
                 SDL_DestroyTexture(texture);
             }
 
@@ -318,7 +576,7 @@ void fc_draw_text(
     if (*start) {
         SDL_Surface *surface = TTF_RenderText_Blended(font, start, 0, color);
         if (surface) {
-            SDL_Texture *texture = SDL_CreateTextureFromSurface(ren->window.ren, surface);
+            SDL_Texture *texture = SDL_CreateTextureFromSurface(ren, surface);
             if (texture) {
                 SDL_FRect dst = {
                     x, y,
@@ -326,7 +584,7 @@ void fc_draw_text(
                     (float)surface->h
                 };
 
-                SDL_RenderTexture(ren->window.ren, texture, NULL, &dst);
+                SDL_RenderTexture(ren, texture, NULL, &dst);
                 SDL_DestroyTexture(texture);
             }
 
@@ -335,7 +593,16 @@ void fc_draw_text(
     }
 }
 
-static void fc_draw_hud(fc_renderer *ren, fc_world *world, fc_hud *hud) {
+void fc_draw_text(
+    fc_renderer *ren,
+    TTF_Font *font,
+    const char *text,
+    float x, float y
+) {
+    fc_draw_text_raw(ren->window.ren, font, text, x, y);
+}
+
+static inline void fc_draw_hud(fc_renderer *ren, fc_world *world, fc_hud *hud) {
     snprintf(ren->window.hud_tl, sizeof(ren->window.hud_tl),
         "FPS: %u\n\nTri: %lu\nVert: %lu\nTrans: %lu\n\nRES: (%u, %u)\n%s",
         hud->fps,
@@ -372,10 +639,239 @@ static void fc_draw_hud(fc_renderer *ren, fc_world *world, fc_hud *hud) {
     SDL_RenderLine(ren->window.ren, cx, cy - 4, cx, cy + 4);
 }
 
+static inline void fc_draw_border(
+    SDL_Renderer *renderer,
+    float x, float y,
+    float w, float h,
+    float thickness
+) {
+    SDL_FRect rects[] = {
+        { x, y, w, thickness },                  // Top
+        { x, y + h - thickness, w, thickness },  // Bottom
+        { x, y, thickness, h },                  // Left
+        { x + w - thickness, y, thickness, h }   // Right
+    };
+
+    for (size_t i = 0; i < 4; ++i)
+        SDL_RenderFillRect(renderer, &rects[i]);
+}
+static inline float fc_draw_keybind(
+    SDL_Renderer *renderer,
+    TTF_Font *font,
+    const char *key,
+    const char *action,
+    float x,
+    float y
+) {
+    int key_w, key_h;
+    int action_w, action_h;
+
+    TTF_GetStringSize(font, key, 0, &key_w, &key_h);
+    TTF_GetStringSize(font, action, 0, &action_w, &action_h);
+
+    float pad_x = 6.0f;
+    float pad_y = 3.0f;
+    float gap = 6.0f;
+
+    SDL_FRect key_bg = {
+        x, y,
+        (float)key_w + pad_x * 2,
+        (float)key_h + pad_y * 2
+    };
+
+    SDL_SetRenderDrawColor(renderer, 55, 60, 72, 255);
+    SDL_RenderFillRect(renderer, &key_bg);
+
+    SDL_SetRenderDrawColor(renderer, 130, 135, 150, 255);
+    SDL_RenderRect(renderer, &key_bg);
+
+    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+    fc_draw_text_raw(
+        renderer, font, key,
+        x + pad_x, y + pad_y
+    );
+
+    fc_draw_text_raw(
+        renderer, font, action,
+        x + key_bg.w + gap,
+        y + pad_y
+    );
+
+    return key_bg.w + gap + (float)action_w;
+}
+static inline void fc_draw_prompt(fc_renderer *ren) {
+    if (!ren->prompt.open)
+        return;
+
+    SDL_Renderer *renderer = ren->prompt.ren;
+    TTF_Font *font = ren->prompt.code_font;
+
+    int width, height;
+    SDL_GetRenderOutputSize(renderer, &width, &height);
+
+    int char_width, char_height;
+    TTF_GetStringSize(font, "M", 1, &char_width, &char_height);
+
+    float line_height = (float)TTF_GetFontLineSkip(font);
+    float ascent = (float)TTF_GetFontAscent(font);
+    float padding = (float)PROMPT_PADDING;
+    float border = (float)PROMPT_BORDER;
+
+    // Background
+    SDL_SetRenderDrawColor(renderer, 30, 32, 38, 255);
+    SDL_RenderClear(renderer);
+
+    // Outer border
+    SDL_SetRenderDrawColor(renderer, 90, 95, 110, 255);
+    fc_draw_border(
+        renderer,
+        padding,
+        padding + PROMPT_TOPPAD,
+        (float)width - padding * 2,
+        (float)height - padding * 2 - PROMPT_TOPPAD,
+        border
+    );
+
+    // Editor dimensions
+    float text_x = padding + border;
+    float text_y = padding + PROMPT_TOPPAD + ascent;
+
+    float available_height =
+        (float)height - text_y - padding - border;
+
+    uint32_t visible_lines = (uint32_t)(
+        available_height / line_height
+    );
+
+    if (visible_lines == 0)
+        visible_lines = 1;
+
+    // Count document lines
+    uint32_t total_lines = 1;
+
+    for (size_t i = 0; i < ren->prompt.written; ++i) {
+        if (ren->prompt.text[i] == '\n')
+            ++total_lines;
+    }
+
+    // Clamp scroll
+    uint32_t max_scroll = total_lines > visible_lines
+        ? total_lines - visible_lines
+        : 0;
+
+    ren->prompt.scroll = GM_MIN(
+        ren->prompt.scroll,
+        max_scroll
+    );
+
+    ren->prompt.scroll_thresh = visible_lines;
+
+    // Draw document
+    char *text = ren->prompt.text;
+    char *end = text + ren->prompt.written;
+
+    uint32_t line = 0;
+
+    while (text < end) {
+        char *newline = memchr(
+            text,
+            '\n',
+            (size_t)(end - text)
+        );
+
+        char *line_end = newline ? newline : end;
+
+        if (line >= ren->prompt.scroll &&
+            line < ren->prompt.scroll + visible_lines) {
+
+            char saved = *line_end;
+            *line_end = '\0';
+
+            uint32_t oline = line - ren->prompt.scroll;
+            float y = text_y + (float)oline * line_height;
+
+            // Line number
+            char line_no[7];
+            snprintf(line_no, sizeof(line_no), "%4u | ", line + 1);
+
+            SDL_SetRenderDrawColor(renderer, 200, 200, 200, 255);
+            fc_draw_text_raw(
+                renderer,
+                font,
+                line_no,
+                text_x,
+                y
+            );
+
+            // Line contents
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+            fc_draw_text_raw(
+                renderer,
+                font,
+                text,
+                text_x + (float)char_width * 7,
+                y
+            );
+
+            *line_end = saved;
+        }
+
+        if (!newline)
+            break;
+
+        text = newline + 1;
+        ++line;
+    }
+
+    // Caret
+    if (ren->prompt.caret.y >= ren->prompt.scroll &&
+        ren->prompt.caret.y < ren->prompt.scroll + visible_lines) {
+
+        float caret_x = text_x
+            + (float)char_width * (float)(7 + ren->prompt.caret.x);
+
+        float caret_y = text_y
+            + (float)(ren->prompt.caret.y - ren->prompt.scroll)
+                * line_height;
+
+        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+
+        fc_draw_text_raw(
+            renderer,
+            font,
+            "_",
+            caret_x,
+            caret_y
+        );
+    }
+
+    // Keybinds
+    fc_draw_keybind(
+        renderer,
+        font,
+        "CTRL+R",
+        "Run",
+        padding,
+        4
+    );
+
+    fc_draw_keybind(
+        renderer,
+        font,
+        "CTRL+K",
+        "Clear",
+        padding * 2 + 128,
+        4
+    );
+
+    SDL_RenderPresent(renderer);
+}
+
 void fc_render(fc_renderer *ren, fc_world *world, gm_camera *cam, fc_hud *hud) {
     if (!ren->paused)
         fc_render_world(ren, world, cam);
     fc_tex_copy(ren);
     fc_draw_hud(ren, world, hud);
     SDL_RenderPresent(ren->window.ren);
+    fc_draw_prompt(ren);
 }
