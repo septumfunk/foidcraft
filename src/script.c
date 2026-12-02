@@ -157,6 +157,18 @@ static inline void push_vec3i(lua_State *L, gm_vec3i v) {
     lua_pushinteger(L, v.z);
     lua_rawseti(L, -2, 3);
 }
+static inline void push_vec3(lua_State *L, gm_vec3 v) {
+    lua_createtable(L, 3, 0);
+
+    lua_pushnumber(L, v.x);
+    lua_rawseti(L, -2, 1);
+
+    lua_pushnumber(L, v.y);
+    lua_rawseti(L, -2, 2);
+
+    lua_pushnumber(L, v.z);
+    lua_rawseti(L, -2, 3);
+}
 
 static inline void fc_api_toscr(fc_api *api) {
     lua_State *L = api->s;
@@ -173,11 +185,7 @@ static inline void fc_api_toscr(fc_api *api) {
     lua_setfield(L, -2, "pos");
 
     // Rotation
-    push_vec3i(L, (gm_vec3i){
-        (int32_t)world->player.tf.rotation.x,
-        (int32_t)world->player.tf.rotation.y,
-        (int32_t)world->player.tf.rotation.z
-    });
+    push_vec3(L, world->player.tf.rotation);
     lua_setfield(L, -2, "rot");
 
     // Looking
@@ -190,6 +198,13 @@ static inline void fc_api_toscr(fc_api *api) {
         lua_pushnil(L);
 
     lua_setfield(L, -2, "look");
+
+    if (world->player.is_looking)
+        push_vec3i(L, world->player.face);
+    else
+        lua_pushnil(L);
+
+    lua_setfield(L, -2, "lookface");
 
     lua_pop(L, 1);
 }
