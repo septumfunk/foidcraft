@@ -1,6 +1,8 @@
 #include "pub/world.h"
+#include "gamma/coord.h"
 #include <SDL3/SDL.h>
 #include <assert.h>
+#include <stdlib.h>
 #include <time.h>
 
 #define PLAYER_RADIUS 0.3f
@@ -17,9 +19,48 @@
 #define FC_SEA_LEVEL -1
 #define FC_TREE_CHANCE 150
 
+// Blocks
+
+static fc_blockscr *fc_scrblock_getscr(void *d) {
+    return d;
+}
+static void fc_scrblock_cleanup(void *s) {
+    fc_blockscr *scr = s;
+    free(scr->script);
+}
+static fc_blockent fc_scrblock_create(gm_vec3i pos) {
+    fc_blockent e = {
+        pos,
+        FC_BLOCKENT_SCR | FC_BLOCKENT_TICK | FC_BLOCKENT_EDIT,
+        0.0f,
+        malloc(sizeof(fc_blockscr)),
+        false,
+        fc_scrblock_cleanup,
+        fc_scrblock_getscr
+    };
+    *(fc_blockscr *)e.data = (fc_blockscr){calloc(FC_CMD_MAXLEN + 1, sizeof(char)), true, -1};
+
+    return e;
+}
+
+static fc_blockent fc_scrtrigger_create(gm_vec3i pos) {
+    fc_blockent e = {
+        pos,
+        FC_BLOCKENT_SCR | FC_BLOCKENT_TOUCH | FC_BLOCKENT_EDIT,
+        0.0f,
+        malloc(sizeof(fc_blockscr)),
+        false,
+        fc_scrblock_cleanup,
+        fc_scrblock_getscr
+    };
+    *(fc_blockscr *)e.data = (fc_blockscr){calloc(FC_CMD_MAXLEN + 1, sizeof(char)), true, -1};
+
+    return e;
+}
+
 const fc_blockinfo FC_BLOCKDATA[FC_BLOCK_COUNT] = {
-#define BLOCK(name, string, emission, solid, ...) \
-    {FC_BLOCK_##name, string, __VA_ARGS__, emission, solid},
+#define BLOCK(name, string, emission, solid, breakable, ent, ...) \
+    {FC_BLOCK_##name, string, __VA_ARGS__, emission, solid,breakable, ent},
 #include "pub/block.def"
 #undef BLOCK
 };
@@ -465,7 +506,7 @@ void fc_chunk_mesh(fc_world *world, gm_vec3i position) {
 }
 
 // Amanatides & Woo
-fc_raycast fc_world_raycast(const fc_world *world, gm_vec3 o, gm_vec3 d, float max_dist) {
+fc_raycast fc_world_raycast(const fc_world *world, gm_vec3 o, gm_vec3 d, float max_dist, bool solid) {
     fc_raycast r = {0};
     gm_vec3i b = {(int32_t)floorf(o.x), (int32_t)floorf(o.y), (int32_t)floorf(o.z)};
     gm_vec3i step = {d.x > 0.0f ? 1 : -1, d.y > 0.0f ? 1 : -1, d.z > 0.0f ? 1 : -1};
@@ -485,7 +526,7 @@ fc_raycast fc_world_raycast(const fc_world *world, gm_vec3 o, gm_vec3 d, float m
     float t = 0.0f;
     while (t <= max_dist) {
         fc_blockid id = fc_world_getblock(world, b).id;
-        if (fc_solid(id)) {
+        if (fc_solid(id) || (!solid && fc_blockdata(id).breakable)) {
             r = (fc_raycast){true, b, n, id};
             return r;
         }
@@ -625,8 +666,8 @@ static float fc_axis_cast(const fc_world *world, gm_vec3 o, int axis, float dist
     float d[3] = {0.0f, 0.0f, 0.0f};
     d[axis] = dist > 0.0f ? 1.0f : -1.0f;
 
-    fc_raycast hit = fc_world_raycast(world, o, (gm_vec3){d[0], d[1], d[2]}, fabsf(dist));
-    if (!hit.hit)
+    fc_raycast hit = hit = fc_world_raycast(world, o, (gm_vec3){d[0], d[1], d[2]}, fabsf(dist), true);
+    if (!hit.hit || !fc_solid(hit.id))
         return dist;
 
     float f = axis == 0 ? o.x : axis == 1 ? o.y : o.z;
@@ -679,7 +720,7 @@ static float fc_sweep(const fc_world *world, gm_vec3 *pos, int axis, float dist)
     return moved;
 }
 
-static bool fc_player_overlaps(const fc_world *world, gm_vec3i block) {
+bool fc_player_overlaps(const fc_world *world, gm_vec3i block) {
     gm_vec3 p = world->player.tf.position;
 
     return (float)block.x < p.x + PLAYER_RADIUS && (float)block.x + 1.0f > p.x - PLAYER_RADIUS &&
@@ -687,95 +728,6 @@ static bool fc_player_overlaps(const fc_world *world, gm_vec3i block) {
            (float)block.z < p.z + PLAYER_RADIUS && (float)block.z + 1.0f > p.z - PLAYER_RADIUS;
 }
 
-static void fc_block_selection(fc_world *world) {
-    SDL_MouseButtonFlags s = SDL_GetMouseState(NULL, NULL);
-    const bool left_pressed = (s & SDL_BUTTON_LMASK) != 0;
-    const bool right_pressed = (s & SDL_BUTTON_RMASK) != 0;
-
-    static bool left_was_pressed = false;
-    static bool right_was_pressed = false;
-
-    bool left_clicked = left_pressed && !left_was_pressed;
-    bool right_clicked = right_pressed && !right_was_pressed;
-
-    left_was_pressed = left_pressed;
-    right_was_pressed = right_pressed;
-
-    int action = (int)right_clicked - (int)left_clicked;
-
-    gm_vec3 o = gm_transform_point(GM_VEC3_NULL, &world->player.cam.transform);
-    gm_vec3 f = gm_transform_point(
-        (gm_vec3){0, 0, 1},
-        &world->player.cam.transform
-    );
-
-    fc_raycast look = fc_world_raycast(
-        world, o,
-        (gm_vec3){f.x - o.x, f.y - o.y, f.z - o.z},
-        8.0f
-    );
-
-    if (look.hit) {
-        world->player.is_looking = true;
-        world->player.looking = look.block;
-        world->player.face = look.normal;
-    } else {
-        world->player.is_looking = false;
-    }
-
-    if (action && look.hit) {
-        gm_vec3i to_mod = {
-            look.block.x + (action == -1 ? 0 : look.normal.x),
-            look.block.y + (action == -1 ? 0 : look.normal.y),
-            look.block.z + (action == -1 ? 0 : look.normal.z),
-        };
-
-        if (action == 1 && !world->player.flying &&
-            !fc_istransparent(world->player.place_block) &&
-            fc_player_overlaps(world, to_mod))
-            return;
-
-        gm_vec3i neighbors[] = {
-            {to_mod.x - 1, to_mod.y, to_mod.z},
-            {to_mod.x + 1, to_mod.y, to_mod.z},
-            {to_mod.x, to_mod.y - 1, to_mod.z},
-            {to_mod.x, to_mod.y + 1, to_mod.z},
-            {to_mod.x, to_mod.y, to_mod.z - 1},
-            {to_mod.x, to_mod.y, to_mod.z + 1},
-        };
-
-        fc_blockid replace = world->player.place_block;
-        fc_blockid there = fc_world_getblock(world, to_mod).id;
-
-        if (action == -1) {
-            if (there == FC_BLOCK_BARRIER) return;
-            replace = FC_BLOCK_AIR;
-
-            for (size_t i = 0; i < sizeof(neighbors) / sizeof(*neighbors); ++i) {
-                if (fc_world_getblock(world, neighbors[i]).id == FC_BLOCK_WATER)
-                    replace = FC_BLOCK_WATER;
-            }
-        }
-
-        uint8_t ol = fc_world_getblock(world, to_mod).light;
-        fc_world_setblock(world, to_mod, fc_makeblock(replace));
-        fc_world_update_sky(world, to_mod.x, to_mod.z);
-        fc_light_update(world, to_mod, ol);
-
-        gm_vec3i my_chunk = fc_block_chunk(to_mod);
-        fc_chunk_mesh(world, my_chunk);
-
-        for (size_t i = 0; i < sizeof(neighbors) / sizeof(*neighbors); ++i) {
-            gm_vec3i neighbor_chunk = fc_block_chunk(neighbors[i]);
-
-            if (neighbor_chunk.x != my_chunk.x ||
-                neighbor_chunk.y != my_chunk.y ||
-                neighbor_chunk.z != my_chunk.z) {
-                fc_chunk_mesh(world, neighbor_chunk);
-            }
-        }
-    }
-}
 void fc_world_update_player(fc_world *world, bool can_move) {
     float delta_time = (float)SDL_GetTicksNS() / 1e9f;
     static uint64_t last_time = 0;
@@ -842,8 +794,6 @@ void fc_world_update_player(fc_world *world, bool can_move) {
             move.y += delta_time * 5.0f * movey;
             gm_transform_move(&world->player.tf, move);
         }
-
-        fc_block_selection(world);
         return;
     }
 
@@ -884,6 +834,4 @@ void fc_world_update_player(fc_world *world, bool can_move) {
         fc_sweep(world, pos, 0, walk.x);
         fc_sweep(world, pos, 2, walk.z);
     }
-
-    fc_block_selection(world);
 }

@@ -156,7 +156,7 @@ void fc_renderer_resize(fc_renderer *renderer, gm_vec2u resolution) {
     renderer->raster.fb = gm_framebuffer_alloc(resolution, renderer->raster.options.sky_color);
 }
 
-fc_ex fc_prompt_open(fc_renderer *ren) {
+fc_ex fc_prompt_open(fc_renderer *ren, char *existing, size_t ex_s) {
     fc_promptoptions p_options = ren->prompt.options;
 
     int line_height = TTF_GetFontLineSkip(ren->prompt.code_font);
@@ -192,7 +192,15 @@ fc_ex fc_prompt_open(fc_renderer *ren) {
 
     ren->prompt.open = true;
     ren->prompt.focused = true;
-    ren->prompt.text = calloc(ren->prompt.options.max_text + 1, sizeof(char));
+    ren->prompt.hooked = existing != NULL;
+    if (!existing) {
+        ren->prompt.text = calloc(ren->prompt.options.max_text + 1, sizeof(char));
+        ren->prompt.max_text = ren->prompt.options.max_text;
+    } else {
+        ren->prompt.text = existing;
+        ren->prompt.max_text = ex_s - 1;
+        ren->prompt.written = strlen(existing);
+    }
     SDL_SetWindowRelativeMouseMode(ren->window.handle, false);
 
     SDL_StartTextInput(ren->prompt.handle);
@@ -209,7 +217,11 @@ void fc_prompt_close(fc_renderer *ren) {
     ren->prompt.written = 0;
     ren->prompt.caret = GM_VEC2U_NULL;
     ren->prompt.focused = false;
-    free(ren->prompt.text);
+
+    if (!ren->prompt.hooked) {
+        free(ren->prompt.text);
+    } else ren->prompt.on_close(ren);
+    ren->prompt.hooked = false;
 
     SDL_SetWindowRelativeMouseMode(ren->window.handle, !ren->paused);
 }
@@ -264,7 +276,7 @@ void fc_renderer_update(fc_renderer *ren) {
                     if (!fc_prompt_get_caret_index(ren, &ind)) break;
 
                     size_t len = strlen(event.text.text);
-                    if (ren->prompt.written + len <= ren->prompt.options.max_text) {
+                    if (ren->prompt.written + len <= ren->prompt.max_text) {
                         memmove(
                             ren->prompt.text + ind + len,
                             ren->prompt.text + ind,
@@ -303,7 +315,7 @@ void fc_renderer_update(fc_renderer *ren) {
                     if (event.key.key == SDLK_RETURN) {
                         size_t ind;
                         if (!fc_prompt_get_caret_index(ren, &ind) ||
-                            ren->prompt.written >= ren->prompt.options.max_text)
+                            ren->prompt.written >= ren->prompt.max_text)
                             break;
 
                         memmove(
@@ -364,7 +376,7 @@ void fc_renderer_update(fc_renderer *ren) {
                         gm_vec2u cb = ren->prompt.caret;
                         ren->prompt.caret.x = 0;
                         size_t idx;
-                        if (ren->prompt.written + 2 > ren->prompt.options.max_text ||
+                        if (ren->prompt.written + 2 > ren->prompt.max_text ||
                             !fc_prompt_get_caret_index(ren, &idx)) {
                             ren->prompt.caret = cb;
                             break;
@@ -419,7 +431,7 @@ void fc_renderer_update(fc_renderer *ren) {
                     if (ren->prompt.open)
                         fc_prompt_close(ren);
                     else {
-                        fc_ex ex = fc_prompt_open(ren);
+                        fc_ex ex = fc_prompt_open(ren, NULL, 0);
                         if (!ex.is_ok)
                             fc_err_print(stderr, ex.err);
                     }

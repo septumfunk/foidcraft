@@ -1,4 +1,5 @@
 #include "log.h"
+#include "pub/world.h"
 #include "render.h"
 #include "ini.h"
 #include "script.h"
@@ -36,6 +37,7 @@ typedef struct {
     MIX_Audio *music;
 
     fc_api scr_api;
+    fc_blockscr *scr;
 } fc_game;
 
 static fc_config fc_game_config(void) {
@@ -169,6 +171,29 @@ static void fc_prompt_on_run(fc_renderer *ren) {
         sf_str_free(ex.err.specific);
     }
 }
+static void fc_prompt_on_run_scr(fc_renderer *ren) {
+    fc_game *game = ren->prompt.load;
+    if (game->scr->reg) {
+        fc_api_unreg(&game->scr_api, game->scr->reg);
+        game->scr->reg = -1;
+    }
+
+    fc_reg_ex ex = fc_api_regcode(&game->scr_api, "=scr", game->scr->script);
+    if (!ex.is_ok) {
+        fc_err_print(stderr, ex.err);
+        sf_str_free(ex.err.specific);
+        return;
+    }
+    game->scr->reg = ex.ok;
+
+    fc_prompt_close(&game->ren);
+}
+static void fc_prompt_on_close_scr(fc_renderer *ren) {
+    fc_game *game = ren->prompt.load;
+    game->ren.prompt.on_run = fc_prompt_on_run;
+    game->ren.prompt.on_close = NULL;
+    game->ren.prompt.load = &game->scr_api;
+}
 static bool fc_game_create(fc_game *out) {
     fc_config conf = fc_game_config();
     if (!conf.loaded) return false;
@@ -213,6 +238,135 @@ static bool fc_game_create(fc_game *out) {
     return true;
 }
 
+static void fc_block_selection(fc_game *game, fc_world *world) {
+    SDL_MouseButtonFlags s = SDL_GetMouseState(NULL, NULL);
+    const bool left_pressed = (s & SDL_BUTTON_LMASK) != 0;
+    const bool right_pressed = (s & SDL_BUTTON_RMASK) != 0;
+
+    static bool left_was_pressed = false;
+    static bool right_was_pressed = false;
+
+    bool left_clicked = left_pressed && !left_was_pressed;
+    bool right_clicked = right_pressed && !right_was_pressed;
+
+    left_was_pressed = left_pressed;
+    right_was_pressed = right_pressed;
+
+    int action = (int)right_clicked - (int)left_clicked;
+
+    gm_vec3 o = gm_transform_point(GM_VEC3_NULL, &world->player.cam.transform);
+    gm_vec3 f = gm_transform_point(
+        (gm_vec3){0, 0, 1},
+        &world->player.cam.transform
+    );
+
+    fc_raycast look = fc_world_raycast(
+        world, o,
+        (gm_vec3){f.x - o.x, f.y - o.y, f.z - o.z},
+        8.0f, false
+    );
+
+    if (look.hit) {
+        world->player.is_looking = true;
+        world->player.looking = look.block;
+        world->player.face = look.normal;
+    } else {
+        world->player.is_looking = false;
+    }
+
+    if (action && look.hit) {
+        gm_vec3i to_mod = {
+            look.block.x + (action == -1 ? 0 : look.normal.x),
+            look.block.y + (action == -1 ? 0 : look.normal.y),
+            look.block.z + (action == -1 ? 0 : look.normal.z),
+        };
+
+        if (action == 1 && !world->player.flying &&
+            !fc_istransparent(world->player.place_block) &&
+            fc_player_overlaps(world, to_mod))
+            return;
+
+        gm_vec3i neighbors[] = {
+            {to_mod.x - 1, to_mod.y, to_mod.z},
+            {to_mod.x + 1, to_mod.y, to_mod.z},
+            {to_mod.x, to_mod.y - 1, to_mod.z},
+            {to_mod.x, to_mod.y + 1, to_mod.z},
+            {to_mod.x, to_mod.y, to_mod.z - 1},
+            {to_mod.x, to_mod.y, to_mod.z + 1},
+        };
+
+        fc_blockid replace = world->player.place_block;
+        fc_blockid there = fc_world_getblock(world, to_mod).id;
+
+        fc_blockent *ent = fc_world_getent(world, to_mod);
+        if (action == -1) {
+            if (!fc_blockdata(there).breakable) return;
+            replace = FC_BLOCK_AIR;
+            if (ent) {
+                fc_blockscr *scr = fc_blockent_scr(ent);
+                if (scr == game->scr) {
+                    game->scr = NULL;
+                    if (game->ren.prompt.open)
+                        fc_prompt_close(&game->ren);
+                }
+                if (scr && scr->reg > -1)
+                    fc_api_unreg(&game->scr_api, scr->reg);
+                fc_world_delent(world, to_mod);
+            }
+
+            for (size_t i = 0; i < sizeof(neighbors) / sizeof(*neighbors); ++i) {
+                if (fc_world_getblock(world, neighbors[i]).id == FC_BLOCK_WATER)
+                    replace = FC_BLOCK_WATER;
+            }
+        }
+
+        fc_blockent *bent = NULL;
+        if (action == 1 && (bent = fc_world_getent(world, look.block))) {
+            fc_blockscr *scr = fc_blockent_scr(bent);
+            if (scr && (bent->flags & FC_BLOCKENT_EDIT) && action == 1) {
+                if (game->ren.prompt.open)
+                    fc_prompt_close(&game->ren);
+
+                game->ren.prompt.on_run = fc_prompt_on_run_scr;
+                game->ren.prompt.on_close = fc_prompt_on_close_scr;
+                game->ren.prompt.load = game;
+                game->scr = scr;
+
+                fc_prompt_open(&game->ren, scr->script, FC_CMD_MAXLEN + 1);
+                return;
+            }
+        } else if (action == 1 && ent) {
+            fc_blockscr *scr = fc_blockent_scr(ent);
+            fc_reg_ex ex = fc_api_regcode(&game->scr_api, "=scr", scr->script);
+            if (!ex.is_ok) {
+                fc_err_print(stderr, ex.err);
+                sf_str_free(ex.err.specific);
+                return;
+            }
+            if (!scr->lit)
+                free(scr->script);
+        }
+
+        uint8_t ol = fc_world_getblock(world, to_mod).light;
+        fc_world_setblock(world, to_mod, fc_makeblock(replace));
+        fc_world_update_sky(world, to_mod.x, to_mod.z);
+        fc_light_update(world, to_mod, ol);
+
+        gm_vec3i my_chunk = fc_block_chunk(to_mod);
+        fc_chunk_mesh(world, my_chunk);
+
+        for (size_t i = 0; i < sizeof(neighbors) / sizeof(*neighbors); ++i) {
+            gm_vec3i neighbor_chunk = fc_block_chunk(neighbors[i]);
+
+            if (neighbor_chunk.x != my_chunk.x ||
+                neighbor_chunk.y != my_chunk.y ||
+                neighbor_chunk.z != my_chunk.z) {
+                fc_chunk_mesh(world, neighbor_chunk);
+            }
+        }
+    }
+}
+
 static void fc_game_run(fc_game *game) {
     uint64_t now = SDL_GetPerformanceCounter();
     uint64_t last = 0;
@@ -227,12 +381,44 @@ static void fc_game_run(fc_game *game) {
 
         fc_renderer_update(&game->ren);
         if (!game->ren.open) break;
+
         fc_world_update_player(&game->world, !game->ren.prompt.focused);
+        if (!game->ren.prompt.focused)
+            fc_block_selection(game, &game->world);
 
         if (game->fps_index == FPS_SAMPLE - 1) {
             memmove(game->fps_sample, game->fps_sample + 1, sizeof(uint32_t) * (FPS_SAMPLE - 1));
             game->fps_sample[game->fps_index] = (uint32_t)roundf(1.0f / delta_time);
         } else game->fps_sample[game->fps_index] = (uint32_t)roundf(1.0f / delta_time);
+
+        // tick entities
+        for (uint32_t i = 0; i < game->world.ents.count; ++i) {
+            fc_blockent *ent = game->world.ents.data + i;
+            if (ent->flags & FC_BLOCKENT_SCR) {
+                fc_blockscr *scr = fc_blockent_scr(ent);
+                if (ent->flags & FC_BLOCKENT_TICK) {
+                    ent->timer += delta_time;
+                    if (ent->timer >= 0.1f && scr->reg > -1) {
+                        ent->timer = 0;
+                        fc_api_regrun(&game->scr_api, scr->reg, (fc_api_entdata){
+                            (gm_vec3){(float)ent->pos.x, (float)ent->pos.y, (float)ent->pos.z},
+                        });
+                    }
+                }
+
+                if (((ent->flags & FC_BLOCKENT_TOUCH) || (ent->flags & FC_BLOCKENT_INSIDE)) && scr->reg > -1) {
+                    bool inside = (int32_t)floorf(game->world.player.tf.position.x) == ent->pos.x &&
+                        (int32_t)floorf(game->world.player.tf.position.y) == ent->pos.y &&
+                        (int32_t)floorf(game->world.player.tf.position.z) == ent->pos.z;
+                    if (!((ent->flags & FC_BLOCKENT_TOUCH) && ent->inside) && inside) {
+                        fc_api_regrun(&game->scr_api, scr->reg, (fc_api_entdata){
+                            (gm_vec3){(float)ent->pos.x, (float)ent->pos.y, (float)ent->pos.z},
+                        });
+                    }
+                    ent->inside = inside;
+                }
+            }
+        }
 
         uint32_t total = 0;
         for (uint32_t i = 0; i <= game->fps_index; ++i)
