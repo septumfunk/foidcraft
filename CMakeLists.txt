@@ -60,7 +60,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(gamma)
 # gamma static shaders
 target_compile_definitions(gamma PRIVATE
-  GM_STATIC_SHADERS=fc_light_shader
+  GM_STATIC_SHADERS=fc_atlas_shader,fc_light_shader
   GM_STATIC_HEADER="shaders.h"
 )
 target_include_directories(gamma PRIVATE ${ROOT}/include/pub)

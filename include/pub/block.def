@@ -1,20 +1,20 @@
 /* -- Special -- */\
 BLOCK(AIR,     "Air",       0, 0, 0, NULL, {  0,   0,   0,   0}) TEX(0, 0, 0)\
 BLOCK(BARRIER, "Barrier",   0, 1, 0, NULL,  {  0,   0,   0,   0}) TEX(0, 0, 0)\
-BLOCK(SCRBLOCK, "ScriptBlock",   0, 1, 1, fc_scrblock_create,  {255, 150, 150, 200}) TEX(11, 11, 11)\
+BLOCK(SCRBLOCK, "ScriptBlock",   0, 1, 1, fc_scrblock_create,  {255, 150, 150, 254}) TEX(11, 11, 11)\
 BLOCK(SCRTRIGGER, "ScriptTrigger",   0, 0, 1, fc_scrtrigger_create,  {150, 150, 255, 60}) TEX(12, 12, 12)\
 /* -- Terrain -- */\
 BLOCK(GRASS,   "Grass",     0, 1, 1, NULL, {255, 255, 255, 255}) TEX(1, 3, 2)\
 BLOCK(DIRT,    "Dirt",      0, 1, 1, NULL, {255, 255, 255, 255}) TEX(3, 3, 3)\
 BLOCK(STONE,   "Stone",     0, 1, 1, NULL, {255, 255, 255, 255}) TEX(4, 4, 4)\
 BLOCK(SAND,    "Sand",      0, 1, 1, NULL, {255, 255, 255, 255}) TEX(7, 7, 7)\
-BLOCK(WATER,   "Water",     0, 0, 0, NULL, {255, 255, 255,  85}) TEX(5, 5, 5)\
+BLOCK(WATER,   "Water",     0, 0, 0, NULL, {255, 255, 255, 200}) TEX(5, 5, 5)\
 /* -- Nature -- */\
 BLOCK(LOG,     "Log",       0, 1, 1, NULL, {255, 255, 255, 255}) TEX(10, 10, 9)\
-BLOCK(LEAVES,  "Leaves",    0, 1, 1, NULL, {255, 255, 255, 255}) TEX(6, 6, 6)\
+BLOCK(LEAVES,  "Leaves",    0, 1, 1, NULL, {255, 255, 255, 254}) TEX(6, 6, 6)\
 /* -- Building -- */\
 BLOCK(BRICK,   "Brick",     0, 1, 1, NULL, {255, 255, 255, 255}) TEX(14, 14, 14)\
-BLOCK(GLASS,   "Glass",     0, 1, 1, NULL, {255, 255, 255,  85}) TEX(8, 8, 8)\
+BLOCK(GLASS,   "Glass",     0, 1, 1, NULL, {255, 255, 255, 254}) TEX(8, 8, 8)\
 /* -- Colors -- */\
 BLOCK(WHITE,   "White",     0, 1, 1, NULL, {235, 235, 235, 255}) TEX(15, 15, 15)\
 BLOCK(GRAY,    "Gray",      0, 1, 1, NULL, {120, 120, 125, 255}) TEX(16, 16, 16)\

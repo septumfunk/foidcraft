@@ -303,21 +303,37 @@ static inline gm_vec2 fc_atlas_uv(const gm_texture *tex, uint16_t i) {
         (float)((i / FC_ATLAS_W) * tile) / (float)tex->size.y,
     };
 }
-static inline void generate_face(fc_tris *tris, fc_uvs *uvs, gm_texture *tex, fc_blockface face, gm_vec3i pos, gm_vec3i sz, uint16_t tile) {
+static inline void generate_face(fc_tris *tris, fc_uvs *uvs, fc_blockface face, gm_vec3i pos, gm_vec3i sz, uint16_t tile) {
     float x0 = (float)pos.x, x1 = x0 + (float)sz.x;
     float y0 = (float)pos.y, y1 = y0 + (float)sz.y;
     float z0 = (float)pos.z, z1 = z0 + (float)sz.z;
     gm_color white = {255, 255, 255, 255};
 
-    const float e = 0.0001f;
-    gm_vec2 uv = fc_atlas_uv(tex, tile);
-    float du = 1.0f / (float)FC_ATLAS_W;
-    float dv = (float)(tex->size.x / FC_ATLAS_W) / (float)tex->size.y;
+    float su, sv;
+    switch (face) {
+        case UP:
+        case DOWN:
+            su = (float)sz.x;
+            sv = (float)sz.z;
+            break;
+        case LEFT:
+        case RIGHT:
+            su = (float)sz.z;
+            sv = (float)sz.y;
+            break;
+        case FRONT:
+        case BACK:
+            su = (float)sz.x;
+            sv = (float)sz.y;
+            break;
+        default:
+            return;
+    }
 
-    gm_vec2 tl = {uv.x + e,      uv.y + e};
-    gm_vec2 tr = {uv.x + du - e, uv.y + e};
-    gm_vec2 bl = {uv.x + e,      uv.y + dv - e};
-    gm_vec2 br = {uv.x + du - e, uv.y + dv - e};
+    gm_vec2 tl = {0.0f, 0.0f};
+    gm_vec2 tr = {su, 0.0f};
+    gm_vec2 bl = {0.0f, sv};
+    gm_vec2 br = {su, sv};
 
     switch (face) {
         case UP:
@@ -325,14 +341,16 @@ static inline void generate_face(fc_tris *tris, fc_uvs *uvs, gm_texture *tex, fc
                 {x0, y1, z0},
                 {x0, y1, z1},
                 {x1, y1, z1},
-                white, white, white
+                white, white, white,
+                tile
             });
             fc_adduv(uvs, (fc_uvgroup){{bl, tl, tr}});
             fc_tris_push(tris, (gm_tri3) {
                 {x0, y1, z0},
                 {x1, y1, z1},
                 {x1, y1, z0},
-                white, white, white
+                white, white, white,
+                tile
             });
             fc_adduv(uvs, (fc_uvgroup){{bl, tr, br}});
             break;
@@ -341,14 +359,16 @@ static inline void generate_face(fc_tris *tris, fc_uvs *uvs, gm_texture *tex, fc
                 {x0, y0, z0},
                 {x1, y0, z0},
                 {x1, y0, z1},
-                white, white, white
+                white, white, white,
+                tile
             });
             fc_adduv(uvs, (fc_uvgroup){{br, bl, tl}});
             fc_tris_push(tris, (gm_tri3) {
                 {x0, y0, z0},
                 {x1, y0, z1},
                 {x0, y0, z1},
-                white, white, white
+                white, white, white,
+                tile
             });
             fc_adduv(uvs, (fc_uvgroup){{br, tl, tr}});
             break;
@@ -357,14 +377,16 @@ static inline void generate_face(fc_tris *tris, fc_uvs *uvs, gm_texture *tex, fc
                 {x0, y0, z0},
                 {x0, y0, z1},
                 {x0, y1, z1},
-                white, white, white
+                white, white, white,
+                tile
             });
             fc_adduv(uvs, (fc_uvgroup){{br, bl, tl}});
             fc_tris_push(tris, (gm_tri3) {
                 {x0, y0, z0},
                 {x0, y1, z1},
                 {x0, y1, z0},
-                white, white, white
+                white, white, white,
+                tile
             });
             fc_adduv(uvs, (fc_uvgroup){{br, tl, tr}});
             break;
@@ -373,14 +395,16 @@ static inline void generate_face(fc_tris *tris, fc_uvs *uvs, gm_texture *tex, fc
                 {x1, y0, z0},
                 {x1, y1, z0},
                 {x1, y1, z1},
-                white, white, white
+                white, white, white,
+                tile
             });
             fc_adduv(uvs, (fc_uvgroup){{bl, tl, tr}});
             fc_tris_push(tris, (gm_tri3) {
                 {x1, y0, z0},
                 {x1, y1, z1},
                 {x1, y0, z1},
-                white, white, white
+                white, white, white,
+                tile
             });
             fc_adduv(uvs, (fc_uvgroup){{bl, tr, br}});
             break;
@@ -389,14 +413,16 @@ static inline void generate_face(fc_tris *tris, fc_uvs *uvs, gm_texture *tex, fc
                 {x0, y0, z1},
                 {x1, y0, z1},
                 {x1, y1, z1},
-                white, white, white
+                white, white, white,
+                tile
             });
             fc_adduv(uvs, (fc_uvgroup){{br, bl, tl}});
             fc_tris_push(tris, (gm_tri3) {
                 {x0, y0, z1},
                 {x1, y1, z1},
                 {x0, y1, z1},
-                white, white, white
+                white, white, white,
+                tile
             });
             fc_adduv(uvs, (fc_uvgroup){{br, tl, tr}});
             break;
@@ -405,14 +431,16 @@ static inline void generate_face(fc_tris *tris, fc_uvs *uvs, gm_texture *tex, fc
                 {x0, y0, z0},
                 {x1, y1, z0},
                 {x1, y0, z0},
-                white, white, white
+                white, white, white,
+                tile
             });
             fc_adduv(uvs, (fc_uvgroup){{bl, tr, br}});
             fc_tris_push(tris, (gm_tri3) {
                 {x0, y0, z0},
                 {x0, y1, z0},
                 {x1, y1, z0},
-                white, white, white
+                white, white, white,
+                tile
             });
             fc_adduv(uvs, (fc_uvgroup){{bl, tl, tr}});
             break;
@@ -524,7 +552,7 @@ static void fc_chunk_meshr(fc_world *world, const fc_chunkdata chunk, size_t ind
                     if (faces[f].face == DOWN)
                         id = FC_BLOCKTEX[me].bottom;
 
-                    generate_face(&tris, &uvs, world->atlas, faces[f].face, pos, sz, id);
+                    generate_face(&tris, &uvs, faces[f].face, pos, sz, id);
 
                     i += w;
                 }
@@ -534,7 +562,7 @@ static void fc_chunk_meshr(fc_world *world, const fc_chunkdata chunk, size_t ind
 
     gm_mesh mesh = gm_mesh_new(tris.count, tris.data);
     if (uvs.data)
-        gm_mesh_texture(&mesh, world->atlas, uvs.data);
+        gm_mesh_uvs(&mesh, uvs.data);
     fc_tris_free(&tris);
     fc_uvs_free(&uvs);
 

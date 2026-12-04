@@ -49,29 +49,54 @@ static inline SDL_WindowFlags fc_tosdl(fc_window_flags flags) {
 }
 
 static gm_tri3 FC_BLOCK_MODEL[] = {
-    // Front (+Z)
-    {.a = {0, 0, .5}, .b = {.5, 0, .5}, .c = {.5, .5, .5}},
-    {.a = {0, 0, .5}, .b = {.5, .5, .5}, .c = {0, .5, .5}},
-
-    // Back (-Z)
-    {.a = {.5, 0, 0}, .b = {0, 0, 0}, .c = {0, .5, 0}},
-    {.a = {.5, 0, 0}, .b = {0, .5, 0}, .c = {.5, .5, 0}},
-
-    // Right (+X)
-    {.a = {.5, 0, .5}, .b = {.5, 0, 0}, .c = {.5, .5, 0}},
-    {.a = {.5, 0, .5}, .b = {.5, .5, 0}, .c = {.5, .5, .5}},
-
-    // Left (-X)
-    {.a = {0, 0, 0}, .b = {0, 0, .5}, .c = {0, .5, .5}},
-    {.a = {0, 0, 0}, .b = {0, .5, .5}, .c = {0, .5, 0}},
-
     // Top (+Y)
-    {.a = {0, .5, .5}, .b = {.5, .5, .5}, .c = {.5, .5, 0}},
-    {.a = {0, .5, .5}, .b = {.5, .5, 0}, .c = {0, .5, 0}},
+    {.a = {0, .5, .5}, .b = {.5, .5, .5}, .c = {.5, .5, 0}, .ac = {255, 255, 255, 255}},
+    {.a = {0, .5, .5}, .b = {.5, .5, 0}, .c = {0, .5, 0}, .ac = {255, 255, 255, 255}},
 
     // Bottom (-Y)
-    {.a = {0, 0, 0}, .b = {.5, 0, 0}, .c = {.5, 0, .5}},
-    {.a = {0, 0, 0}, .b = {.5, 0, .5}, .c = {0, 0, .5}},
+    {.a = {0, 0, 0}, .b = {.5, 0, 0}, .c = {.5, 0, .5}, .ac = {255, 255, 255, 255}},
+    {.a = {0, 0, 0}, .b = {.5, 0, .5}, .c = {0, 0, .5}, .ac = {255, 255, 255, 255}},
+
+    // Front (+Z)
+    {.a = {0, 0, .5}, .b = {.5, 0, .5}, .c = {.5, .5, .5}, .ac = {255, 255, 255, 255}},
+    {.a = {0, 0, .5}, .b = {.5, .5, .5}, .c = {0, .5, .5}, .ac = {255, 255, 255, 255}},
+
+    // Back (-Z)
+    {.a = {.5, 0, 0}, .b = {0, 0, 0}, .c = {0, .5, 0}, .ac = {255, 255, 255, 255}},
+    {.a = {.5, 0, 0}, .b = {0, .5, 0}, .c = {.5, .5, 0}, .ac = {255, 255, 255, 255}},
+
+    // Right (+X)
+    {.a = {.5, 0, .5}, .b = {.5, 0, 0}, .c = {.5, .5, 0}, .ac = {255, 255, 255, 255}},
+    {.a = {.5, 0, .5}, .b = {.5, .5, 0}, .c = {.5, .5, .5}, .ac = {255, 255, 255, 255}},
+
+    // Left (-X)
+    {.a = {0, 0, 0}, .b = {0, 0, .5}, .c = {0, .5, .5}, .ac = {255, 255, 255, 255}},
+    {.a = {0, 0, 0}, .b = {0, .5, .5}, .c = {0, .5, 0}, .ac = {255, 255, 255, 255}},
+};
+static gm_vec2 FC_BLOCK_UVS[] = {
+    // Top (+Y)
+    {0, 0}, {1, 0}, {1, 1},
+    {0, 0}, {1, 1}, {0, 1},
+
+    // Bottom (-Y)
+    {0, 0}, {1, 0}, {1, 1},
+    {0, 0}, {1, 1}, {0, 1},
+
+    // Front (+Z)
+    {0, 0}, {1, 0}, {1, 1},
+    {0, 0}, {1, 1}, {0, 1},
+
+    // Back (-Z)
+    {0, 0}, {1, 0}, {1, 1},
+    {0, 0}, {1, 1}, {0, 1},
+
+    // Right (+X)
+    {0, 0}, {1, 0}, {1, 1},
+    {0, 0}, {1, 1}, {0, 1},
+
+    // Left (-X)
+    {0, 0}, {1, 0}, {1, 1},
+    {0, 0}, {1, 1}, {0, 1},
 };
 
 static void sdl_log_silent(
@@ -113,6 +138,8 @@ fc_renderer_ex fc_renderer_new(
             .options = p_options,
         }
     };
+
+    gm_mesh_uvs(&ren.raster.block_mesh, FC_BLOCK_UVS);
 
     ren.window.hud_font = TTF_OpenFont("assets/font.ttf", 16.0f);
     ren.prompt.code_font = TTF_OpenFont("assets/font.ttf", p_options.font_size);
@@ -521,8 +548,9 @@ static void fc_render_world(fc_renderer *ren, fc_world *world, gm_camera *cam) {
                     gm_render_debug(
                         cam, &m->mesh, &tf, p_order[p], &ren->raster.debug,
                         (gm_shadercall[]){
+                            {NULL, world->atlas},
                             {NULL, &(fc_light_cache){.world = world, .valid = false}}
-                        }, 1
+                        }, 2
                     );
                 }
             }
@@ -531,12 +559,20 @@ static void fc_render_world(fc_renderer *ren, fc_world *world, gm_camera *cam) {
 
     gm_render_composite(cam);
     gm_camera_clear_depth(cam);
-    gm_color color = fc_blockdata(world->player.place_block).color;
-    for (size_t i = 0; i < ren->raster.block_mesh.tri_c; ++i) {
-        ren->raster.block_mesh.tris[i].ac = color;
-        ren->raster.block_mesh.tris[i].bc = color;
-        ren->raster.block_mesh.tris[i].cc = color;
+    fc_blocktex tex = FC_BLOCKTEX[fc_blockdata(world->player.place_block).id];
+    uint16_t tiles[6] = {
+        tex.top,
+        tex.bottom,
+        tex.sides,
+        tex.sides,
+        tex.sides,
+        tex.sides
+    };
+    for (size_t face = 0; face < 6; ++face) {
+        ren->raster.block_mesh.tris[face * 2].shaderdata = tiles[face];
+        ren->raster.block_mesh.tris[face * 2 + 1].shaderdata = tiles[face];
     }
+
     gm_transform held_tf = GM_TRANSFORM_NULL;
     held_tf.parent = &cam->transform;
     held_tf.position = (gm_vec3){0.75f, -0.85f, 1.1f};
@@ -545,7 +581,10 @@ static void fc_render_world(fc_renderer *ren, fc_world *world, gm_camera *cam) {
             continue;
         gm_render_debug(
             cam, &ren->raster.block_mesh, &held_tf, p_order[p],
-            &ren->raster.debug, NULL, 0
+            &ren->raster.debug, (gm_shadercall[]) {
+                {NULL, world->atlas},
+                {NULL, NULL}
+            }, 2
         );
     }
     gm_render_composite(cam);

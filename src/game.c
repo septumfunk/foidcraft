@@ -252,7 +252,7 @@ static bool fc_game_create(fc_game *out) {
     }
     out->texturepack = gm_texture_new((gm_vec2u){FC_ATLAS_X, FC_ATLAS_Y}, (gm_pcolor *)buf->ptr);
     out->world.atlas = &out->texturepack;
-    sf_buffer_clear(buf);
+    //sf_buffer_clear(buf);
 
     return true;
 }

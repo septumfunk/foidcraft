@@ -14,9 +14,11 @@
 #define FC_WORLD_Z 10
 
 #define FC_CMD_MAXLEN 2048
+
 #define FC_ATLAS_X 256
 #define FC_ATLAS_Y 128
-#define FC_ATLAS_W (FC_ATLAS_X / 16)
+#define FC_ATLAS_TILESIZE 16
+#define FC_ATLAS_W (FC_ATLAS_X / FC_ATLAS_TILESIZE)
 
 /// Loading blocks from block.def
 typedef enum {
