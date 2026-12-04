@@ -23,7 +23,7 @@ static fc_world *world_of(lua_State *L) {
 static fc_api *api_of(lua_State *L) {
     return ((fc_ud *)lua_callbacks(L)->userdata)->api;
 }
-static inline gm_vec3i check_xyz(lua_State *L, int idx, int *next) {
+static inline gm_vec3i check_xyzi(lua_State *L, int idx, int *next) {
     gm_vec3i v;
 
     if (lua_istable(L, idx)) {
@@ -39,13 +39,40 @@ static inline gm_vec3i check_xyz(lua_State *L, int idx, int *next) {
         v.z = (int32_t)floor(luaL_checknumber(L, -1));
         lua_pop(L, 1);
 
-        *next = idx + 1;
+        if (next) *next = idx + 1;
     } else {
         v.x = (int32_t)floor(luaL_checknumber(L, idx));
         v.y = (int32_t)floor(luaL_checknumber(L, idx + 1));
         v.z = (int32_t)floor(luaL_checknumber(L, idx + 2));
 
-        *next = idx + 3;
+        if (next) *next = idx + 3;
+    }
+
+    return v;
+}
+static inline gm_vec3 check_xyz(lua_State *L, int idx, int *next) {
+    gm_vec3 v;
+
+    if (lua_istable(L, idx)) {
+        lua_rawgeti(L, idx, 1);
+        v.x = (float)luaL_checknumber(L, -1);
+        lua_pop(L, 1);
+
+        lua_rawgeti(L, idx, 2);
+        v.y = (float)luaL_checknumber(L, -1);
+        lua_pop(L, 1);
+
+        lua_rawgeti(L, idx, 3);
+        v.z = (float)luaL_checknumber(L, -1);
+        lua_pop(L, 1);
+
+        if (next) *next = idx + 1;
+    } else {
+        v.x = (float)luaL_checknumber(L, idx);
+        v.y = (float)luaL_checknumber(L, idx + 1);
+        v.z = (float)luaL_checknumber(L, idx + 2);
+
+        if (next) *next = idx + 3;
     }
 
     return v;
@@ -70,14 +97,14 @@ static fc_blockid check_block_id(lua_State *L, int idx) {
 }
 
 static int l_block_get(lua_State *L) {
-    gm_vec3i p = check_xyz(L, 1, NULL);
-    lua_pushstring(L, FC_BLOCKDATA[fc_world_getblock(world_of(L), p).id].string);
+    gm_vec3i p = check_xyzi(L, 1, NULL);
+    lua_pushinteger(L, (int)fc_world_getblock(world_of(L), p).id);
     return 1;
 }
 
 static int l_block_set(lua_State *L) {
     int i = 1;
-    gm_vec3i p = check_xyz(L, 1, &i);
+    gm_vec3i p = check_xyzi(L, 1, &i);
     fc_blockid id = check_block_id(L, i);
     fc_world *world = world_of(L);
 
@@ -89,9 +116,9 @@ static int l_block_set(lua_State *L) {
 }
 
 static int l_block_fill(lua_State *L) {
-    int i = 0;
-    gm_vec3i p = check_xyz(L, i, &i);
-    gm_vec3i t = check_xyz(L, i, &i);
+    int i = 1;
+    gm_vec3i p = check_xyzi(L, i, &i);
+    gm_vec3i t = check_xyzi(L, i, &i);
     fc_blockid id = check_block_id(L, i);
     fc_world *world = world_of(L);
     gm_vec3i min = { GM_MIN(p.x, t.x), GM_MIN(p.y, t.y), GM_MIN(p.z, t.z) };
@@ -143,7 +170,6 @@ static int l_script_run(lua_State *L) {
     return 0;
 }
 
-// api
 
 static inline void push_vec3i(lua_State *L, gm_vec3i v) {
     lua_createtable(L, 3, 0);
@@ -156,6 +182,9 @@ static inline void push_vec3i(lua_State *L, gm_vec3i v) {
 
     lua_pushinteger(L, v.z);
     lua_rawseti(L, -2, 3);
+
+    lua_getglobal(L, "vec3i");
+    lua_setmetatable(L, -2);
 }
 static inline void push_vec3(lua_State *L, gm_vec3 v) {
     lua_createtable(L, 3, 0);
@@ -168,7 +197,101 @@ static inline void push_vec3(lua_State *L, gm_vec3 v) {
 
     lua_pushnumber(L, v.z);
     lua_rawseti(L, -2, 3);
+
+    lua_getglobal(L, "vec3");
+    lua_setmetatable(L, -2);
 }
+
+static int l_vec3_eq(lua_State *L) {
+    int i = 1;
+    gm_vec3 a = check_xyz(L, i, &i);
+    gm_vec3 b = check_xyz(L, i, &i);
+    lua_pushboolean(L, a.x == b.x && a.y == b.y && a.z == b.z);
+
+    return 1;
+}
+static int l_vec3_floor(lua_State *L) {
+    int i = 1;
+    gm_vec3 v = check_xyz(L, i, &i);
+    push_vec3(L, (gm_vec3){floorf(v.x), floorf(v.y), floorf(v.z)});
+
+    return 1;
+}
+
+static int l_vec3i_eq(lua_State *L) {
+    int i = 1;
+    gm_vec3i a = check_xyzi(L, i, &i);
+    gm_vec3i b = check_xyzi(L, i, &i);
+    lua_pushboolean(L, a.x == b.x && a.y == b.y && a.z == b.z);
+
+    return 1;
+}
+
+static int l_vec3_add(lua_State *L) {
+    int i = 1;
+    gm_vec3 a = check_xyz(L, i, &i);
+    gm_vec3 b = check_xyz(L, i, &i);
+    push_vec3(L, (gm_vec3){a.x + b.x, a.y + b.y, a.z + b.z});
+    return 1;
+}
+static int l_vec3i_add(lua_State *L) {
+    int i = 1;
+    gm_vec3i a = check_xyzi(L, i, &i);
+    gm_vec3i b = check_xyzi(L, i, &i);
+    push_vec3i(L, (gm_vec3i){a.x + b.x, a.y + b.y, a.z + b.z});
+
+    return 1;
+}
+static int l_vec3_sub(lua_State *L) {
+    int i = 1;
+    gm_vec3 a = check_xyz(L, i, &i);
+    gm_vec3 b = check_xyz(L, i, &i);
+    push_vec3(L, (gm_vec3){a.x - b.x, a.y - b.y, a.z - b.z});
+    return 1;
+}
+static int l_vec3i_sub(lua_State *L) {
+    int i = 1;
+    gm_vec3i a = check_xyzi(L, i, &i);
+    gm_vec3i b = check_xyzi(L, i, &i);
+    push_vec3i(L, (gm_vec3i){a.x - b.x, a.y - b.y, a.z - b.z});
+
+    return 1;
+}
+
+static int l_vec3_from(lua_State *L) {
+    gm_vec3 v = check_xyz(L, 1, NULL);
+    lua_newtable(L);
+
+    lua_pushnumber(L, v.x);
+    lua_rawseti(L, -2, 1);
+    lua_pushnumber(L, v.y);
+    lua_rawseti(L, -2, 2);
+    lua_pushnumber(L, v.z);
+    lua_rawseti(L, -2, 3);
+
+    lua_getglobal(L, "vec3");
+    lua_setmetatable(L, -2);
+
+    return 1;
+}
+static int l_vec3i_from(lua_State *L) {
+    gm_vec3i v = check_xyzi(L, 1, NULL);
+    lua_newtable(L);
+
+    lua_pushinteger(L, v.x);
+    lua_rawseti(L, -2, 1);
+    lua_pushinteger(L, v.y);
+    lua_rawseti(L, -2, 2);
+    lua_pushinteger(L, v.z);
+    lua_rawseti(L, -2, 3);
+
+    lua_getglobal(L, "vec3i");
+    lua_setmetatable(L, -2);
+
+    return 1;
+}
+
+// api
 
 static inline void fc_api_toscr(fc_api *api) {
     lua_State *L = api->s;
@@ -177,16 +300,16 @@ static inline void fc_api_toscr(fc_api *api) {
     lua_getglobal(L, "player");
 
     // Position
-    push_vec3i(L, (gm_vec3i){
-        (int32_t)world->player.tf.position.x,
-        (int32_t)world->player.tf.position.y,
-        (int32_t)world->player.tf.position.z
-    });
+    push_vec3(L, world->player.tf.position);
     lua_setfield(L, -2, "pos");
 
     // Rotation
     push_vec3(L, world->player.tf.rotation);
     lua_setfield(L, -2, "rot");
+
+    // Velocity
+    push_vec3(L, world->player.velocity);
+    lua_setfield(L, -2, "vel");
 
     // Looking
     lua_pushboolean(L, world->player.is_looking);
@@ -208,6 +331,17 @@ static inline void fc_api_toscr(fc_api *api) {
 
     lua_pop(L, 1);
 }
+static inline void fc_api_toscrent(fc_api *api, fc_api_entdata data) {
+    lua_State *L = api->s;
+
+    lua_getglobal(L, "entity");
+
+    // Position
+    push_vec3(L, data.pos);
+    lua_setfield(L, -2, "pos");
+
+    lua_pop(L, 1);
+}
 static inline gm_vec3i read_vec3i(lua_State *L, int idx) {
     gm_vec3i v;
 
@@ -225,6 +359,23 @@ static inline gm_vec3i read_vec3i(lua_State *L, int idx) {
 
     return v;
 }
+static inline gm_vec3 read_vec3(lua_State *L, int idx) {
+    gm_vec3 v;
+
+    lua_rawgeti(L, idx, 1);
+    v.x = (float)luaL_checknumber(L, -1);
+    lua_pop(L, 1);
+
+    lua_rawgeti(L, idx, 2);
+    v.y = (float)luaL_checknumber(L, -1);
+    lua_pop(L, 1);
+
+    lua_rawgeti(L, idx, 3);
+    v.z = (float)luaL_checknumber(L, -1);
+    lua_pop(L, 1);
+
+    return v;
+}
 
 static void fc_api_fromscr(fc_api *api) {
     lua_State *L = api->s;
@@ -234,25 +385,48 @@ static void fc_api_fromscr(fc_api *api) {
 
     // Position
     lua_getfield(L, -1, "pos");
-    gm_vec3i pos = read_vec3i(L, -1);
+    gm_vec3 pos = read_vec3(L, -1);
     lua_pop(L, 1);
 
-    world->player.tf.position = (gm_vec3){
-        (float)pos.x,
-        (float)pos.y,
-        (float)pos.z
+    gm_vec3 new_pos = {
+        pos.x,
+        pos.y,
+        pos.z
     };
+    gm_vec3 old_pos = world->player.tf.position;
 
-    // Rotation
+    if (new_pos.x != old_pos.x ||
+        new_pos.y != old_pos.y ||
+        new_pos.z != old_pos.z) {
+        world->player.tf.position = new_pos;
+        world->player.velocity = GM_VEC3_NULL;
+        world->player.grounded = false;
+    }
+
+    // Position
     lua_getfield(L, -1, "rot");
-    gm_vec3i rot = read_vec3i(L, -1);
+    gm_vec3 rot = read_vec3(L, -1);
     lua_pop(L, 1);
 
-    world->player.tf.rotation = (gm_vec3){
-        (float)rot.x,
-        (float)rot.y,
-        (float)rot.z
+    // Velocity
+    lua_getfield(L, -1, "vel");
+    gm_vec3 vel = read_vec3(L, -1);
+    lua_pop(L, 1);
+    world->player.velocity = vel;
+
+    gm_vec3 new_rot = {
+        rot.x,
+        rot.y,
+        rot.z
     };
+    gm_vec3 old_rot = world->player.tf.rotation;
+
+    if (new_rot.x != old_rot.x ||
+        new_rot.y != old_rot.y ||
+        new_rot.z != old_rot.z)
+        world->player.tf.rotation = new_rot;
+
+    lua_pop(L, 1);
 }
 
 typedef struct { const char *name; int value; } mod_int;
@@ -291,11 +465,32 @@ fc_ex fc_api_init(fc_world *world, char *scr_folder, fc_api *out) {
     }, 1, NULL, 0);
     lua_setglobal(s, "script");
 
+    push_module(s, (const luaL_Reg[]) {
+        {"from", l_vec3_from},
+        {"equals", l_vec3_eq},
+        {"floor", l_vec3_floor},
+        {"__eq", l_vec3_eq},
+        {"__add", l_vec3_add},
+        {"__sub", l_vec3_sub},
+    }, 5, NULL, 0);
+    lua_setglobal(s, "vec3");
+    push_module(s, (const luaL_Reg[]) {
+        {"from", l_vec3i_from},
+        {"equals", l_vec3i_eq},
+        {"__eq", l_vec3i_eq},
+        {"__add", l_vec3i_add},
+        {"__sub", l_vec3i_sub},
+    }, 5, NULL, 0);
+    lua_setglobal(s, "vec3i");
+
     luaL_sandbox(s);
     luaL_sandboxthread(s);
+    lua_setsafeenv(s, LUA_GLOBALSINDEX, 0);
 
     lua_createtable(s, 0, 3);
     lua_setglobal(s, "player");
+    lua_createtable(s, 0, 3);
+    lua_setglobal(s, "entity");
 
     *out = (fc_api) {
         true,
@@ -311,28 +506,84 @@ void fc_api_close(fc_api *api) {
     sf_str_free(api->scr_folder);
 }
 
-static fc_ex fc_api_run(fc_api *api, const char *name, const char *code, size_t code_s) {
+static fc_ex fc_api_run(
+    fc_api *api,
+    const char *name,
+    const char *code,
+    size_t code_s,
+    int *reg
+) {
     size_t bc_s = 0;
     char *bc = luau_compile(code, code_s, NULL, &bc_s);
+
+    if (!bc)
+        return fc_ex_err(fc_err(
+            FC_LUAU_LOAD_FAIL,
+            sf_str_fmt("Failed to compile script")
+        ));
+
     int status = luau_load(api->s, name, bc, bc_s, 0);
     free(bc);
 
-    if (status != 0)
-        return fc_ex_err(fc_err(FC_LUAU_LOAD_FAIL, sf_str_fmt("%s", lua_tostring(api->s, -1))));
-
-    fc_api_toscr(api);
-    if (lua_pcall(api->s, 0, 0, 0) != 0) {
-        fc_ex ex = fc_ex_err(fc_err(FC_LUAU_RUNTIME_ERROR, sf_str_fmt("%s", lua_tostring(api->s, -1))));
+    if (status != 0) {
+        fc_ex ex = fc_ex_err(fc_err(
+            FC_LUAU_LOAD_FAIL,
+            sf_str_fmt("%s", lua_tostring(api->s, -1))
+        ));
         lua_pop(api->s, 1);
         return ex;
     }
+
+    if (reg) {
+        lua_pushvalue(api->s, -1);
+        *reg = lua_ref(api->s, -1);
+        return fc_ex_ok();
+    }
+
+    fc_api_toscr(api);
+
+    if (lua_pcall(api->s, 0, 0, 0) != 0) {
+        fc_ex ex = fc_ex_err(fc_err(
+            FC_LUAU_RUNTIME_ERROR,
+            sf_str_fmt("%s", lua_tostring(api->s, -1))
+        ));
+        lua_pop(api->s, 1);
+        return ex;
+    }
+
     fc_api_fromscr(api);
 
     return fc_ex_ok();
 }
 
 fc_ex fc_api_runcode(fc_api *api, const char *name, const char *code) {
-    return fc_api_run(api, name, code, strlen(code));
+    return fc_api_run(api, name, code, strlen(code), NULL);
+}
+
+fc_reg_ex fc_api_regcode(fc_api *api, const char *name, const char *code) {
+    int reg;
+    fc_ex ex = fc_api_run(api, name, code, strlen(code), &reg);
+    if (ex.is_ok)
+        return fc_reg_ex_ok(reg);
+    return fc_reg_ex_err(ex.err);
+}
+
+fc_ex fc_api_regrun(fc_api *api, int reg, fc_api_entdata data) {
+    lua_getref(api->s, reg);
+
+    fc_api_toscr(api);
+    fc_api_toscrent(api, data);
+    if (lua_pcall(api->s, 0, 0, 0) != 0) {
+        fc_ex ex = fc_ex_err(fc_err(
+            FC_LUAU_RUNTIME_ERROR,
+            sf_str_fmt("%s", lua_tostring(api->s, -1))
+        ));
+        lua_pop(api->s, 1);
+        return ex;
+    }
+    fc_api_fromscr(api);
+
+    return fc_ex_ok();
 }
 
 fc_ex fc_api_runscript(fc_api *api, const char *path) {
@@ -357,7 +608,7 @@ fc_ex fc_api_runscript(fc_api *api, const char *path) {
     nname[nlen] = 0;
     memcpy(nname + 1, path, nlen);
 
-    fc_ex m_ex = fc_api_run(api, nname, (char *)buf, s);
+    fc_ex m_ex = fc_api_run(api, nname, (char *)buf, s, NULL);
     sf_str_free(fpath);
     free(buf);
     free(nname);

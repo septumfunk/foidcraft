@@ -1,6 +1,9 @@
 #include "pub/world.h"
+#include "gamma/coord.h"
+#include "gamma/render.h"
 #include <SDL3/SDL.h>
 #include <assert.h>
+#include <stdlib.h>
 #include <time.h>
 
 #define PLAYER_RADIUS 0.3f
@@ -17,10 +20,60 @@
 #define FC_SEA_LEVEL -1
 #define FC_TREE_CHANCE 150
 
+// Blocks
+
+static fc_blockscr *fc_scrblock_getscr(void *d) {
+    return d;
+}
+static void fc_scrblock_cleanup(void *s) {
+    fc_blockscr *scr = s;
+    free(scr->script);
+}
+static fc_blockent fc_scrblock_create(gm_vec3i pos) {
+    fc_blockent e = {
+        pos,
+        FC_BLOCKENT_SCR | FC_BLOCKENT_TICK | FC_BLOCKENT_EDIT,
+        0.0f,
+        malloc(sizeof(fc_blockscr)),
+        false,
+        fc_scrblock_cleanup,
+        fc_scrblock_getscr
+    };
+    *(fc_blockscr *)e.data = (fc_blockscr){calloc(FC_CMD_MAXLEN + 1, sizeof(char)), true, -1};
+
+    return e;
+}
+
+static fc_blockent fc_scrtrigger_create(gm_vec3i pos) {
+    fc_blockent e = {
+        pos,
+        FC_BLOCKENT_SCR | FC_BLOCKENT_TOUCH | FC_BLOCKENT_EDIT,
+        0.0f,
+        malloc(sizeof(fc_blockscr)),
+        false,
+        fc_scrblock_cleanup,
+        fc_scrblock_getscr
+    };
+    *(fc_blockscr *)e.data = (fc_blockscr){calloc(FC_CMD_MAXLEN + 1, sizeof(char)), true, -1};
+
+    return e;
+}
+
 const fc_blockinfo FC_BLOCKDATA[FC_BLOCK_COUNT] = {
-#define BLOCK(name, string, emission, solid, ...) \
-    {FC_BLOCK_##name, string, __VA_ARGS__, emission, solid},
+#define TEX(top, bottom, sides)
+#define BLOCK(name, string, emission, solid, breakable, ent, ...) \
+    {FC_BLOCK_##name, string, __VA_ARGS__, emission, solid, breakable, ent},
 #include "pub/block.def"
+#undef BLOCK
+#undef TEX
+};
+const fc_blocktex FC_BLOCKTEX[FC_BLOCK_COUNT] = {
+#define BLOCK(name, string, emission, solid, breakable, ent, ...)
+
+#define TEX(top, bottom, sides) \
+    {top, bottom, sides},
+#include "pub/block.def"
+#undef TEX
 #undef BLOCK
 };
 
@@ -183,8 +236,10 @@ void fc_world_free(fc_world *world) {
     for (size_t i = 0; i < count; ++i) {
         if (world->chunks && !fc_chunk_isuniform(world->chunks[i]))
             free(world->chunks[i]);
-        if (world->chunk_meshes && world->chunk_meshes[i].generated)
+        if (world->chunk_meshes && world->chunk_meshes[i].generated) {
             free(world->chunk_meshes[i].mesh.tris);
+            free(world->chunk_meshes[i].mesh.uvs);
+        }
     }
     free(world->chunk_meshes);
     free(world->chunks);
@@ -214,104 +269,180 @@ void fc_world_update_sky(fc_world *world, int32_t x, int32_t z) {
     world->sky[gx + (int32_t)world->size.x * FC_CHUNK_X * gz] = h;
 }
 
-#define VEC_NAME gm_tris
+#define VEC_NAME fc_tris
 #define VEC_T gm_tri3
 #define VSIZE_T uint32_t
 #define VSIZE_MAX UINT32_MAX
 #include <sf/containers/vec.h>
+typedef struct {
+    gm_vec2 uvs[3];
+} fc_uvgroup;
+#define VEC_NAME fc_uvs
+#define VEC_T gm_vec2
+#define VSIZE_T uint32_t
+#define VSIZE_MAX UINT32_MAX
+#include <sf/containers/vec.h>
+static inline void fc_adduv(fc_uvs *uvs, fc_uvgroup group) {
+    fc_uvs_push(uvs, group.uvs[0]);
+    fc_uvs_push(uvs, group.uvs[1]);
+    fc_uvs_push(uvs, group.uvs[2]);
+}
 
 typedef enum {
     UP, DOWN, LEFT, RIGHT,
     FRONT, BACK,
 } fc_blockface;
-static inline void generate_face(gm_tris *tris, fc_blockface face, gm_vec3i pos, gm_vec3i sz, gm_color color) {
+static inline gm_vec2 fc_atlas_uv(const gm_texture *tex, uint16_t i) {
+    uint32_t tile = tex->size.x / FC_ATLAS_W;
+    uint32_t rows = tex->size.y / tile;
+    if (i >= FC_ATLAS_W * rows)
+        return GM_VEC2_NULL;
+
+    return (gm_vec2){
+        (float)((i % FC_ATLAS_W) * tile) / (float)tex->size.x,
+        (float)((i / FC_ATLAS_W) * tile) / (float)tex->size.y,
+    };
+}
+static inline void generate_face(fc_tris *tris, fc_uvs *uvs, fc_blockface face, gm_vec3i pos, gm_vec3i sz, uint16_t tile) {
     float x0 = (float)pos.x, x1 = x0 + (float)sz.x;
     float y0 = (float)pos.y, y1 = y0 + (float)sz.y;
     float z0 = (float)pos.z, z1 = z0 + (float)sz.z;
+    gm_color white = {255, 255, 255, 255};
+
+    float su, sv;
     switch (face) {
         case UP:
-            gm_tris_push(tris, (gm_tri3) {
-                {x0, y1, z0},
-                {x0, y1, z1},
-                {x1, y1, z1},
-                color, color, color
-            });
-            gm_tris_push(tris, (gm_tri3) {
-                {x0, y1, z0},
-                {x1, y1, z1},
-                {x1, y1, z0},
-                color, color, color
-            });
-            break;
         case DOWN:
-            gm_tris_push(tris, (gm_tri3) {
-                {x0, y0, z0},
-                {x1, y0, z0},
-                {x1, y0, z1},
-                color, color, color
-            });
-            gm_tris_push(tris, (gm_tri3) {
-                {x0, y0, z0},
-                {x1, y0, z1},
-                {x0, y0, z1},
-                color, color, color
-            });
+            su = (float)sz.x;
+            sv = (float)sz.z;
             break;
         case LEFT:
-            gm_tris_push(tris, (gm_tri3) {
-                {x0, y0, z0},
-                {x0, y0, z1},
-                {x0, y1, z1},
-                color, color, color
-            });
-            gm_tris_push(tris, (gm_tri3) {
-                {x0, y0, z0},
-                {x0, y1, z1},
-                {x0, y1, z0},
-                color, color, color
-            });
-            break;
         case RIGHT:
-            gm_tris_push(tris, (gm_tri3) {
-                {x1, y0, z0},
-                {x1, y1, z0},
-                {x1, y1, z1},
-                color, color, color
-            });
-            gm_tris_push(tris, (gm_tri3) {
-                {x1, y0, z0},
-                {x1, y1, z1},
-                {x1, y0, z1},
-                color, color, color
-            });
+            su = (float)sz.z;
+            sv = (float)sz.y;
             break;
         case FRONT:
-            gm_tris_push(tris, (gm_tri3) {
+        case BACK:
+            su = (float)sz.x;
+            sv = (float)sz.y;
+            break;
+        default:
+            return;
+    }
+
+    gm_vec2 tl = {0.0f, 0.0f};
+    gm_vec2 tr = {su, 0.0f};
+    gm_vec2 bl = {0.0f, sv};
+    gm_vec2 br = {su, sv};
+
+    switch (face) {
+        case UP:
+            fc_tris_push(tris, (gm_tri3) {
+                {x0, y1, z0},
+                {x0, y1, z1},
+                {x1, y1, z1},
+                white, white, white,
+                tile
+            });
+            fc_adduv(uvs, (fc_uvgroup){{bl, tl, tr}});
+            fc_tris_push(tris, (gm_tri3) {
+                {x0, y1, z0},
+                {x1, y1, z1},
+                {x1, y1, z0},
+                white, white, white,
+                tile
+            });
+            fc_adduv(uvs, (fc_uvgroup){{bl, tr, br}});
+            break;
+        case DOWN:
+            fc_tris_push(tris, (gm_tri3) {
+                {x0, y0, z0},
+                {x1, y0, z0},
+                {x1, y0, z1},
+                white, white, white,
+                tile
+            });
+            fc_adduv(uvs, (fc_uvgroup){{br, bl, tl}});
+            fc_tris_push(tris, (gm_tri3) {
+                {x0, y0, z0},
+                {x1, y0, z1},
+                {x0, y0, z1},
+                white, white, white,
+                tile
+            });
+            fc_adduv(uvs, (fc_uvgroup){{br, tl, tr}});
+            break;
+        case LEFT:
+            fc_tris_push(tris, (gm_tri3) {
+                {x0, y0, z0},
+                {x0, y0, z1},
+                {x0, y1, z1},
+                white, white, white,
+                tile
+            });
+            fc_adduv(uvs, (fc_uvgroup){{br, bl, tl}});
+            fc_tris_push(tris, (gm_tri3) {
+                {x0, y0, z0},
+                {x0, y1, z1},
+                {x0, y1, z0},
+                white, white, white,
+                tile
+            });
+            fc_adduv(uvs, (fc_uvgroup){{br, tl, tr}});
+            break;
+        case RIGHT:
+            fc_tris_push(tris, (gm_tri3) {
+                {x1, y0, z0},
+                {x1, y1, z0},
+                {x1, y1, z1},
+                white, white, white,
+                tile
+            });
+            fc_adduv(uvs, (fc_uvgroup){{bl, tl, tr}});
+            fc_tris_push(tris, (gm_tri3) {
+                {x1, y0, z0},
+                {x1, y1, z1},
+                {x1, y0, z1},
+                white, white, white,
+                tile
+            });
+            fc_adduv(uvs, (fc_uvgroup){{bl, tr, br}});
+            break;
+        case FRONT:
+            fc_tris_push(tris, (gm_tri3) {
                 {x0, y0, z1},
                 {x1, y0, z1},
                 {x1, y1, z1},
-                color, color, color
+                white, white, white,
+                tile
             });
-            gm_tris_push(tris, (gm_tri3) {
+            fc_adduv(uvs, (fc_uvgroup){{br, bl, tl}});
+            fc_tris_push(tris, (gm_tri3) {
                 {x0, y0, z1},
                 {x1, y1, z1},
                 {x0, y1, z1},
-                color, color, color
+                white, white, white,
+                tile
             });
+            fc_adduv(uvs, (fc_uvgroup){{br, tl, tr}});
             break;
         case BACK:
-            gm_tris_push(tris, (gm_tri3) {
+            fc_tris_push(tris, (gm_tri3) {
                 {x0, y0, z0},
                 {x1, y1, z0},
                 {x1, y0, z0},
-                color, color, color
+                white, white, white,
+                tile
             });
-            gm_tris_push(tris, (gm_tri3) {
+            fc_adduv(uvs, (fc_uvgroup){{bl, tr, br}});
+            fc_tris_push(tris, (gm_tri3) {
                 {x0, y0, z0},
                 {x0, y1, z0},
                 {x1, y1, z0},
-                color, color, color
+                white, white, white,
+                tile
             });
+            fc_adduv(uvs, (fc_uvgroup){{bl, tl, tr}});
             break;
     }
 }
@@ -332,7 +463,8 @@ static inline fc_blockid fc_block_at(const fc_world *world, gm_vec3u cpos, int32
     return fc_chunk_getblock(chunk, (gm_vec3u){(uint32_t)x, (uint32_t)y, (uint32_t)z}).id;
 }
 static void fc_chunk_meshr(fc_world *world, const fc_chunkdata chunk, size_t index) {
-    gm_tris tris = gm_tris_new();
+    fc_tris tris = fc_tris_new();
+    fc_uvs uvs = fc_uvs_new();
     // recover chunk position
     gm_vec3u cpos = {
         (uint32_t)(index % world->size.x),
@@ -414,7 +546,13 @@ static void fc_chunk_meshr(fc_world *world, const fc_chunkdata chunk, size_t ind
                     gm_vec3i sz = {size[0], size[1], size[2]};
 
                     // generate
-                    generate_face(&tris, faces[f].face, pos, sz, fc_blockdata(me).color);
+                    uint16_t id = FC_BLOCKTEX[me].sides;
+                    if (faces[f].face == UP)
+                        id = FC_BLOCKTEX[me].top;
+                    if (faces[f].face == DOWN)
+                        id = FC_BLOCKTEX[me].bottom;
+
+                    generate_face(&tris, &uvs, faces[f].face, pos, sz, id);
 
                     i += w;
                 }
@@ -423,7 +561,10 @@ static void fc_chunk_meshr(fc_world *world, const fc_chunkdata chunk, size_t ind
     }
 
     gm_mesh mesh = gm_mesh_new(tris.count, tris.data);
-    gm_tris_free(&tris);
+    if (uvs.data)
+        gm_mesh_uvs(&mesh, uvs.data);
+    fc_tris_free(&tris);
+    fc_uvs_free(&uvs);
 
     if (!world->chunk_meshes) {
         world->chunk_meshes = calloc(world->size.x * world->size.y * world->size.z, sizeof(fc_chunkmesh));
@@ -431,8 +572,10 @@ static void fc_chunk_meshr(fc_world *world, const fc_chunkdata chunk, size_t ind
     }
 
     fc_chunkmesh *m = world->chunk_meshes + index;
-    if (m->generated)
+    if (m->generated) {
         free(m->mesh.tris);
+        free(m->mesh.uvs);
+    }
 
     *m = (fc_chunkmesh) {mesh, true};
 }
@@ -465,7 +608,7 @@ void fc_chunk_mesh(fc_world *world, gm_vec3i position) {
 }
 
 // Amanatides & Woo
-fc_raycast fc_world_raycast(const fc_world *world, gm_vec3 o, gm_vec3 d, float max_dist) {
+fc_raycast fc_world_raycast(const fc_world *world, gm_vec3 o, gm_vec3 d, float max_dist, bool solid) {
     fc_raycast r = {0};
     gm_vec3i b = {(int32_t)floorf(o.x), (int32_t)floorf(o.y), (int32_t)floorf(o.z)};
     gm_vec3i step = {d.x > 0.0f ? 1 : -1, d.y > 0.0f ? 1 : -1, d.z > 0.0f ? 1 : -1};
@@ -485,7 +628,7 @@ fc_raycast fc_world_raycast(const fc_world *world, gm_vec3 o, gm_vec3 d, float m
     float t = 0.0f;
     while (t <= max_dist) {
         fc_blockid id = fc_world_getblock(world, b).id;
-        if (fc_solid(id)) {
+        if (fc_solid(id) || (!solid && fc_blockdata(id).breakable)) {
             r = (fc_raycast){true, b, n, id};
             return r;
         }
@@ -625,8 +768,8 @@ static float fc_axis_cast(const fc_world *world, gm_vec3 o, int axis, float dist
     float d[3] = {0.0f, 0.0f, 0.0f};
     d[axis] = dist > 0.0f ? 1.0f : -1.0f;
 
-    fc_raycast hit = fc_world_raycast(world, o, (gm_vec3){d[0], d[1], d[2]}, fabsf(dist));
-    if (!hit.hit)
+    fc_raycast hit = hit = fc_world_raycast(world, o, (gm_vec3){d[0], d[1], d[2]}, fabsf(dist), true);
+    if (!hit.hit || !fc_solid(hit.id))
         return dist;
 
     float f = axis == 0 ? o.x : axis == 1 ? o.y : o.z;
@@ -679,7 +822,7 @@ static float fc_sweep(const fc_world *world, gm_vec3 *pos, int axis, float dist)
     return moved;
 }
 
-static bool fc_player_overlaps(const fc_world *world, gm_vec3i block) {
+bool fc_player_overlaps(const fc_world *world, gm_vec3i block) {
     gm_vec3 p = world->player.tf.position;
 
     return (float)block.x < p.x + PLAYER_RADIUS && (float)block.x + 1.0f > p.x - PLAYER_RADIUS &&
@@ -687,97 +830,7 @@ static bool fc_player_overlaps(const fc_world *world, gm_vec3i block) {
            (float)block.z < p.z + PLAYER_RADIUS && (float)block.z + 1.0f > p.z - PLAYER_RADIUS;
 }
 
-static void fc_block_selection(fc_world *world) {
-    SDL_MouseButtonFlags s = SDL_GetMouseState(NULL, NULL);
-    const bool left_pressed = (s & SDL_BUTTON_LMASK) != 0;
-    const bool right_pressed = (s & SDL_BUTTON_RMASK) != 0;
-
-    static bool left_was_pressed = false;
-    static bool right_was_pressed = false;
-
-    bool left_clicked = left_pressed && !left_was_pressed;
-    bool right_clicked = right_pressed && !right_was_pressed;
-
-    left_was_pressed = left_pressed;
-    right_was_pressed = right_pressed;
-
-    int action = (int)right_clicked - (int)left_clicked;
-
-    gm_vec3 o = gm_transform_point(GM_VEC3_NULL, &world->player.cam.transform);
-    gm_vec3 f = gm_transform_point(
-        (gm_vec3){0, 0, 1},
-        &world->player.cam.transform
-    );
-
-    fc_raycast look = fc_world_raycast(
-        world, o,
-        (gm_vec3){f.x - o.x, f.y - o.y, f.z - o.z},
-        8.0f
-    );
-
-    if (look.hit) {
-        world->player.is_looking = true;
-        world->player.looking = look.block;
-        world->player.face = look.normal;
-    } else {
-        world->player.is_looking = false;
-    }
-
-    if (action && look.hit) {
-        gm_vec3i to_mod = {
-            look.block.x + (action == -1 ? 0 : look.normal.x),
-            look.block.y + (action == -1 ? 0 : look.normal.y),
-            look.block.z + (action == -1 ? 0 : look.normal.z),
-        };
-
-        if (action == 1 && !world->player.flying &&
-            !fc_istransparent(world->player.place_block) &&
-            fc_player_overlaps(world, to_mod))
-            return;
-
-        gm_vec3i neighbors[] = {
-            {to_mod.x - 1, to_mod.y, to_mod.z},
-            {to_mod.x + 1, to_mod.y, to_mod.z},
-            {to_mod.x, to_mod.y - 1, to_mod.z},
-            {to_mod.x, to_mod.y + 1, to_mod.z},
-            {to_mod.x, to_mod.y, to_mod.z - 1},
-            {to_mod.x, to_mod.y, to_mod.z + 1},
-        };
-
-        fc_blockid replace = world->player.place_block;
-        fc_blockid there = fc_world_getblock(world, to_mod).id;
-
-        if (action == -1) {
-            if (there == FC_BLOCK_BARRIER) return;
-            replace = FC_BLOCK_AIR;
-
-            for (size_t i = 0; i < sizeof(neighbors) / sizeof(*neighbors); ++i) {
-                if (fc_world_getblock(world, neighbors[i]).id == FC_BLOCK_WATER)
-                    replace = FC_BLOCK_WATER;
-            }
-        }
-
-        uint8_t ol = fc_world_getblock(world, to_mod).light;
-        fc_world_setblock(world, to_mod, fc_makeblock(replace));
-        fc_world_update_sky(world, to_mod.x, to_mod.z);
-        fc_light_update(world, to_mod, ol);
-
-        gm_vec3i my_chunk = fc_block_chunk(to_mod);
-        fc_chunk_mesh(world, my_chunk);
-
-        for (size_t i = 0; i < sizeof(neighbors) / sizeof(*neighbors); ++i) {
-            gm_vec3i neighbor_chunk = fc_block_chunk(neighbors[i]);
-
-            if (neighbor_chunk.x != my_chunk.x ||
-                neighbor_chunk.y != my_chunk.y ||
-                neighbor_chunk.z != my_chunk.z) {
-                fc_chunk_mesh(world, neighbor_chunk);
-            }
-        }
-    }
-}
-void fc_world_update_player(fc_world *world) {
-
+void fc_world_update_player(fc_world *world, bool can_move) {
     float delta_time = (float)SDL_GetTicksNS() / 1e9f;
     static uint64_t last_time = 0;
     uint64_t now = SDL_GetTicksNS();
@@ -789,20 +842,22 @@ void fc_world_update_player(fc_world *world) {
     const bool *keys = SDL_GetKeyboardState(NULL);
 
     static bool flying_key = false;
-    if (keys[SDL_SCANCODE_V] && !flying_key) {
+    if (can_move && keys[SDL_SCANCODE_V] && !flying_key) {
         world->player.flying = !world->player.flying;
         world->player.velocity.y = 0.0f;
     }
     flying_key = keys[SDL_SCANCODE_V];
+
     static bool bl_key = false;
-    if (keys[SDL_SCANCODE_Q] && !bl_key) {
+    if (can_move && keys[SDL_SCANCODE_Q] && !bl_key) {
         world->player.place_block--;
         if (world->player.place_block == FC_BLOCK_AIR)
             world->player.place_block = FC_BLOCK_COUNT - 1;
     }
     bl_key = keys[SDL_SCANCODE_Q];
+
     static bool br_key = false;
-    if (keys[SDL_SCANCODE_E] && !br_key) {
+    if (can_move && keys[SDL_SCANCODE_E] && !br_key) {
         world->player.place_block++;
         if (world->player.place_block == FC_BLOCK_COUNT)
             world->player.place_block = FC_BLOCK_AIR + 2;
@@ -811,30 +866,36 @@ void fc_world_update_player(fc_world *world) {
 
     gm_vec3 move = GM_VEC3_NULL;
 
-    move.x = delta_time * 6.0f *
-        ((float)keys[SDL_SCANCODE_D] - (float)keys[SDL_SCANCODE_A]);
+    if (can_move) {
+        move.x = delta_time * 6.0f *
+            ((float)keys[SDL_SCANCODE_D] - (float)keys[SDL_SCANCODE_A]);
 
-    move.z = delta_time * 6.0f *
-        ((float)keys[SDL_SCANCODE_W] - (float)keys[SDL_SCANCODE_S]);
+        move.z = delta_time * 6.0f *
+            ((float)keys[SDL_SCANCODE_W] - (float)keys[SDL_SCANCODE_S]);
 
-    float mouse_x, mouse_y;
-    SDL_GetRelativeMouseState(&mouse_x, &mouse_y);
+        float mouse_x, mouse_y;
+        SDL_GetRelativeMouseState(&mouse_x, &mouse_y);
 
-    world->player.tf.rotation.y += mouse_x * 0.15f;
-    world->player.cam.transform.rotation.x += mouse_y * 0.15f;
+        world->player.tf.rotation.y += mouse_x * 0.15f;
+        world->player.cam.transform.rotation.x += mouse_y * 0.15f;
 
-    if (world->player.cam.transform.rotation.x > 89.0f)
-        world->player.cam.transform.rotation.x = 89.0f;
-    if (world->player.cam.transform.rotation.x < -89.0f)
-        world->player.cam.transform.rotation.x = -89.0f;
+        if (world->player.cam.transform.rotation.x > 89.0f)
+            world->player.cam.transform.rotation.x = 89.0f;
+        if (world->player.cam.transform.rotation.x < -89.0f)
+            world->player.cam.transform.rotation.x = -89.0f;
+    } else {
+        float mouse_x, mouse_y;
+        SDL_GetRelativeMouseState(&mouse_x, &mouse_y);
+    }
 
     if (world->player.flying) {
-        float movey = (float)keys[SDL_SCANCODE_SPACE] -
-            (float)keys[SDL_SCANCODE_LSHIFT];
+        if (can_move) {
+            float movey = (float)keys[SDL_SCANCODE_SPACE] -
+                (float)keys[SDL_SCANCODE_LSHIFT];
 
-        move.y += delta_time * 5.0f * movey;
-        gm_transform_move(&world->player.tf, move);
-        fc_block_selection(world);
+            move.y += delta_time * 5.0f * movey;
+            gm_transform_move(&world->player.tf, move);
+        }
         return;
     }
 
@@ -849,20 +910,18 @@ void fc_world_update_player(fc_world *world) {
     if (in_water) {
         world->player.velocity.y -= GRAVITY * 0.2f * delta_time;
 
-        if (keys[SDL_SCANCODE_SPACE])
+        if (can_move && keys[SDL_SCANCODE_SPACE])
             world->player.velocity.y = SWIM_SPEED;
 
         world->player.velocity.y = fmaxf(world->player.velocity.y, -SWIM_SPEED);
     } else {
         world->player.velocity.y -= GRAVITY * delta_time;
 
-        if (world->player.grounded && keys[SDL_SCANCODE_SPACE])
+        if (can_move && world->player.grounded && keys[SDL_SCANCODE_SPACE])
             world->player.velocity.y = JUMP_SPEED;
 
         world->player.velocity.y = fmaxf(world->player.velocity.y, -MAX_FALL);
     }
-
-    gm_vec3 walk = gm_vec3_roty(move, world->player.tf.rotation.y);
 
     float dy = world->player.velocity.y * delta_time;
     float moved_y = fc_sweep(world, pos, 1, dy);
@@ -872,8 +931,9 @@ void fc_world_update_player(fc_world *world) {
     if (moved_y != dy)
         world->player.velocity.y = 0.0f;
 
-    fc_sweep(world, pos, 0, walk.x);
-    fc_sweep(world, pos, 2, walk.z);
-
-    fc_block_selection(world);
+    if (can_move) {
+        gm_vec3 walk = gm_vec3_roty(move, world->player.tf.rotation.y);
+        fc_sweep(world, pos, 0, walk.x);
+        fc_sweep(world, pos, 2, walk.z);
+    }
 }

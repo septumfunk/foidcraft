@@ -15,6 +15,34 @@
 #define FC_LIGHT_MAX 255
 #define FC_FACE_EPSILON 0.001f
 
+static gm_color fc_atlas_shader(
+    gm_color color,
+    gm_vec3 f_pos,
+    gm_vec2 uv,
+    uint32_t tile,
+    void *ud
+) {
+    (void)color;
+    (void)f_pos;
+    if (!ud) return color;
+    const gm_texture *tex = ud;
+
+    uint32_t ox = (tile % FC_ATLAS_W) * FC_ATLAS_TILESIZE;
+    uint32_t oy = (tile / FC_ATLAS_W) * FC_ATLAS_TILESIZE;
+
+    uint32_t x = (uint32_t)(int32_t)floorf(
+        uv.x * FC_ATLAS_TILESIZE
+    ) & (FC_ATLAS_TILESIZE - 1);
+
+    uint32_t y = (uint32_t)(int32_t)floorf(
+        uv.y * FC_ATLAS_TILESIZE
+    ) & (FC_ATLAS_TILESIZE - 1);
+
+    return gm_to_rgba(
+        tex->pixels[(size_t)(oy + y) * tex->size.x + ox + x]
+    );
+}
+
 static uint8_t fc_light_lut[16][3][256];
 static bool fc_light_lut_ready;
 
@@ -113,8 +141,13 @@ static inline void fc_light_s_update(
 static inline gm_color fc_light_shader(
     gm_color color,
     gm_vec3 f_pos,
+    gm_vec2 uv,
+    uint32_t shaderdata,
     void *ud
 ) {
+    (void)uv; (void)shaderdata;
+    if (!ud) return color;
+
     fc_light_cache *cache = ud;
     const fc_world *world = cache->world;
 

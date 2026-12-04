@@ -49,29 +49,54 @@ static inline SDL_WindowFlags fc_tosdl(fc_window_flags flags) {
 }
 
 static gm_tri3 FC_BLOCK_MODEL[] = {
-    // Front (+Z)
-    {.a = {0, 0, .5}, .b = {.5, 0, .5}, .c = {.5, .5, .5}},
-    {.a = {0, 0, .5}, .b = {.5, .5, .5}, .c = {0, .5, .5}},
-
-    // Back (-Z)
-    {.a = {.5, 0, 0}, .b = {0, 0, 0}, .c = {0, .5, 0}},
-    {.a = {.5, 0, 0}, .b = {0, .5, 0}, .c = {.5, .5, 0}},
-
-    // Right (+X)
-    {.a = {.5, 0, .5}, .b = {.5, 0, 0}, .c = {.5, .5, 0}},
-    {.a = {.5, 0, .5}, .b = {.5, .5, 0}, .c = {.5, .5, .5}},
-
-    // Left (-X)
-    {.a = {0, 0, 0}, .b = {0, 0, .5}, .c = {0, .5, .5}},
-    {.a = {0, 0, 0}, .b = {0, .5, .5}, .c = {0, .5, 0}},
-
     // Top (+Y)
-    {.a = {0, .5, .5}, .b = {.5, .5, .5}, .c = {.5, .5, 0}},
-    {.a = {0, .5, .5}, .b = {.5, .5, 0}, .c = {0, .5, 0}},
+    {.a = {0, .5, .5}, .b = {.5, .5, .5}, .c = {.5, .5, 0}, .ac = {255, 255, 255, 255}},
+    {.a = {0, .5, .5}, .b = {.5, .5, 0}, .c = {0, .5, 0}, .ac = {255, 255, 255, 255}},
 
     // Bottom (-Y)
-    {.a = {0, 0, 0}, .b = {.5, 0, 0}, .c = {.5, 0, .5}},
-    {.a = {0, 0, 0}, .b = {.5, 0, .5}, .c = {0, 0, .5}},
+    {.a = {0, 0, 0}, .b = {.5, 0, 0}, .c = {.5, 0, .5}, .ac = {255, 255, 255, 255}},
+    {.a = {0, 0, 0}, .b = {.5, 0, .5}, .c = {0, 0, .5}, .ac = {255, 255, 255, 255}},
+
+    // Front (+Z)
+    {.a = {0, 0, .5}, .b = {.5, 0, .5}, .c = {.5, .5, .5}, .ac = {255, 255, 255, 255}},
+    {.a = {0, 0, .5}, .b = {.5, .5, .5}, .c = {0, .5, .5}, .ac = {255, 255, 255, 255}},
+
+    // Back (-Z)
+    {.a = {.5, 0, 0}, .b = {0, 0, 0}, .c = {0, .5, 0}, .ac = {255, 255, 255, 255}},
+    {.a = {.5, 0, 0}, .b = {0, .5, 0}, .c = {.5, .5, 0}, .ac = {255, 255, 255, 255}},
+
+    // Right (+X)
+    {.a = {.5, 0, .5}, .b = {.5, 0, 0}, .c = {.5, .5, 0}, .ac = {255, 255, 255, 255}},
+    {.a = {.5, 0, .5}, .b = {.5, .5, 0}, .c = {.5, .5, .5}, .ac = {255, 255, 255, 255}},
+
+    // Left (-X)
+    {.a = {0, 0, 0}, .b = {0, 0, .5}, .c = {0, .5, .5}, .ac = {255, 255, 255, 255}},
+    {.a = {0, 0, 0}, .b = {0, .5, .5}, .c = {0, .5, 0}, .ac = {255, 255, 255, 255}},
+};
+static gm_vec2 FC_BLOCK_UVS[] = {
+    // Top (+Y)
+    {0, 0}, {1, 0}, {1, 1},
+    {0, 0}, {1, 1}, {0, 1},
+
+    // Bottom (-Y)
+    {0, 0}, {1, 0}, {1, 1},
+    {0, 0}, {1, 1}, {0, 1},
+
+    // Front (+Z)
+    {0, 0}, {1, 0}, {1, 1},
+    {0, 0}, {1, 1}, {0, 1},
+
+    // Back (-Z)
+    {0, 0}, {1, 0}, {1, 1},
+    {0, 0}, {1, 1}, {0, 1},
+
+    // Right (+X)
+    {0, 0}, {1, 0}, {1, 1},
+    {0, 0}, {1, 1}, {0, 1},
+
+    // Left (-X)
+    {0, 0}, {1, 0}, {1, 1},
+    {0, 0}, {1, 1}, {0, 1},
 };
 
 static void sdl_log_silent(
@@ -113,6 +138,8 @@ fc_renderer_ex fc_renderer_new(
             .options = p_options,
         }
     };
+
+    gm_mesh_uvs(&ren.raster.block_mesh, FC_BLOCK_UVS);
 
     ren.window.hud_font = TTF_OpenFont("assets/font.ttf", 16.0f);
     ren.prompt.code_font = TTF_OpenFont("assets/font.ttf", p_options.font_size);
@@ -156,7 +183,7 @@ void fc_renderer_resize(fc_renderer *renderer, gm_vec2u resolution) {
     renderer->raster.fb = gm_framebuffer_alloc(resolution, renderer->raster.options.sky_color);
 }
 
-fc_ex fc_prompt_open(fc_renderer *ren) {
+fc_ex fc_prompt_open(fc_renderer *ren, char *existing, size_t ex_s) {
     fc_promptoptions p_options = ren->prompt.options;
 
     int line_height = TTF_GetFontLineSkip(ren->prompt.code_font);
@@ -192,7 +219,15 @@ fc_ex fc_prompt_open(fc_renderer *ren) {
 
     ren->prompt.open = true;
     ren->prompt.focused = true;
-    ren->prompt.text = calloc(ren->prompt.options.max_text + 1, sizeof(char));
+    ren->prompt.hooked = existing != NULL;
+    if (!existing) {
+        ren->prompt.text = calloc(ren->prompt.options.max_text + 1, sizeof(char));
+        ren->prompt.max_text = ren->prompt.options.max_text;
+    } else {
+        ren->prompt.text = existing;
+        ren->prompt.max_text = ex_s - 1;
+        ren->prompt.written = strlen(existing);
+    }
     SDL_SetWindowRelativeMouseMode(ren->window.handle, false);
 
     SDL_StartTextInput(ren->prompt.handle);
@@ -200,15 +235,20 @@ fc_ex fc_prompt_open(fc_renderer *ren) {
 }
 
 void fc_prompt_close(fc_renderer *ren) {
-    SDL_DestroyRenderer(ren->prompt.ren);
-    SDL_DestroyWindow(ren->prompt.handle);
-    ren->prompt.open = false;
-    ren->prompt.written = 0;
-    free(ren->prompt.text);
-
     if (ren->prompt.focused)
         SDL_StopTextInput(ren->prompt.handle);
+    SDL_DestroyRenderer(ren->prompt.ren);
+    SDL_DestroyWindow(ren->prompt.handle);
+
+    ren->prompt.open = false;
+    ren->prompt.written = 0;
+    ren->prompt.caret = GM_VEC2U_NULL;
     ren->prompt.focused = false;
+
+    if (!ren->prompt.hooked) {
+        free(ren->prompt.text);
+    } else ren->prompt.on_close(ren);
+    ren->prompt.hooked = false;
 
     SDL_SetWindowRelativeMouseMode(ren->window.handle, !ren->paused);
 }
@@ -263,41 +303,59 @@ void fc_renderer_update(fc_renderer *ren) {
                     if (!fc_prompt_get_caret_index(ren, &ind)) break;
 
                     size_t len = strlen(event.text.text);
-                    if (ren->prompt.written + len <= ren->prompt.options.max_text) {
+                    if (ren->prompt.written + len <= ren->prompt.max_text) {
                         memmove(
-                            ren->prompt.text + ind + 2,
-                            ren->prompt.text + ind + 1,
-                            ren->prompt.written - ind
-                        );
-                        memmove(
+                            ren->prompt.text + ind + len,
                             ren->prompt.text + ind,
-                            event.text.text,
-                            len
+                            ren->prompt.written - ind + 1
                         );
+                        memcpy(ren->prompt.text + ind, event.text.text, len);
                         ren->prompt.written += len;
-                        ren->prompt.caret.x += len;
-                        ren->prompt.text[ren->prompt.written] = '\0';
+                        ren->prompt.caret.x += (uint32_t)len;
                     }
                     break;
                 }
                 case SDL_EVENT_KEY_DOWN: {
                     if (event.key.key == SDLK_BACKSPACE) {
-                        if (ren->prompt.written == 0) break;
+                        size_t ind;
+                        if (!fc_prompt_get_caret_index(ren, &ind) || ind == 0)
+                            break;
 
-                        ren->prompt.text[--ren->prompt.written] = 0;
+                        memmove(
+                            ren->prompt.text + ind - 1,
+                            ren->prompt.text + ind,
+                            ren->prompt.written - ind + 1
+                        );
+
+                        --ren->prompt.written;
+
                         if (ren->prompt.caret.x == 0) {
-                            if (ren->prompt.caret.y == 0) break;
-
+                            --ren->prompt.caret.y;
                             uint32_t len;
-                            fc_prompt_get_line(ren, --ren->prompt.caret.y, &len);
-                            ren->prompt.scroll = GM_MIN(ren->prompt.scroll, ren->prompt.caret.y);
+                            fc_prompt_get_line(ren, ren->prompt.caret.y, &len);
                             ren->prompt.caret.x = len;
-                        } else --ren->prompt.caret.x;
+                            ren->prompt.scroll = GM_MIN(ren->prompt.scroll, ren->prompt.caret.y);
+                        } else {
+                            --ren->prompt.caret.x;
+                        }
                     }
                     if (event.key.key == SDLK_RETURN) {
-                        ren->prompt.text[ren->prompt.written++] = '\n';
+                        size_t ind;
+                        if (!fc_prompt_get_caret_index(ren, &ind) ||
+                            ren->prompt.written >= ren->prompt.max_text)
+                            break;
+
+                        memmove(
+                            ren->prompt.text + ind + 1,
+                            ren->prompt.text + ind,
+                            ren->prompt.written - ind + 1
+                        );
+
+                        ren->prompt.text[ind] = '\n';
+                        ++ren->prompt.written;
                         ren->prompt.caret.x = 0;
                         ++ren->prompt.caret.y;
+
                         if (ren->prompt.caret.y - ren->prompt.scroll >= ren->prompt.scroll_thresh)
                             ++ren->prompt.scroll;
                     }
@@ -345,7 +403,7 @@ void fc_renderer_update(fc_renderer *ren) {
                         gm_vec2u cb = ren->prompt.caret;
                         ren->prompt.caret.x = 0;
                         size_t idx;
-                        if (ren->prompt.written + 2 > ren->prompt.options.max_text ||
+                        if (ren->prompt.written + 2 > ren->prompt.max_text ||
                             !fc_prompt_get_caret_index(ren, &idx)) {
                             ren->prompt.caret = cb;
                             break;
@@ -355,7 +413,7 @@ void fc_renderer_update(fc_renderer *ren) {
                         memmove(
                             ren->prompt.text + idx + 2,
                             ren->prompt.text + idx,
-                            ren->prompt.written - idx
+                            ren->prompt.written - idx + 1
                         );
                         ren->prompt.text[idx] = ' ';
                         ren->prompt.text[idx+1] = ' ';
@@ -400,7 +458,7 @@ void fc_renderer_update(fc_renderer *ren) {
                     if (ren->prompt.open)
                         fc_prompt_close(ren);
                     else {
-                        fc_ex ex = fc_prompt_open(ren);
+                        fc_ex ex = fc_prompt_open(ren, NULL, 0);
                         if (!ex.is_ok)
                             fc_err_print(stderr, ex.err);
                     }
@@ -490,8 +548,9 @@ static void fc_render_world(fc_renderer *ren, fc_world *world, gm_camera *cam) {
                     gm_render_debug(
                         cam, &m->mesh, &tf, p_order[p], &ren->raster.debug,
                         (gm_shadercall[]){
+                            {NULL, world->atlas},
                             {NULL, &(fc_light_cache){.world = world, .valid = false}}
-                        }, 1
+                        }, 2
                     );
                 }
             }
@@ -500,12 +559,20 @@ static void fc_render_world(fc_renderer *ren, fc_world *world, gm_camera *cam) {
 
     gm_render_composite(cam);
     gm_camera_clear_depth(cam);
-    gm_color color = fc_blockdata(world->player.place_block).color;
-    for (size_t i = 0; i < ren->raster.block_mesh.tri_c; ++i) {
-        ren->raster.block_mesh.tris[i].ac = color;
-        ren->raster.block_mesh.tris[i].bc = color;
-        ren->raster.block_mesh.tris[i].cc = color;
+    fc_blocktex tex = FC_BLOCKTEX[fc_blockdata(world->player.place_block).id];
+    uint16_t tiles[6] = {
+        tex.top,
+        tex.bottom,
+        tex.sides,
+        tex.sides,
+        tex.sides,
+        tex.sides
+    };
+    for (size_t face = 0; face < 6; ++face) {
+        ren->raster.block_mesh.tris[face * 2].shaderdata = tiles[face];
+        ren->raster.block_mesh.tris[face * 2 + 1].shaderdata = tiles[face];
     }
+
     gm_transform held_tf = GM_TRANSFORM_NULL;
     held_tf.parent = &cam->transform;
     held_tf.position = (gm_vec3){0.75f, -0.85f, 1.1f};
@@ -514,7 +581,10 @@ static void fc_render_world(fc_renderer *ren, fc_world *world, gm_camera *cam) {
             continue;
         gm_render_debug(
             cam, &ren->raster.block_mesh, &held_tf, p_order[p],
-            &ren->raster.debug, NULL, 0
+            &ren->raster.debug, (gm_shadercall[]) {
+                {NULL, world->atlas},
+                {NULL, NULL}
+            }, 2
         );
     }
     gm_render_composite(cam);

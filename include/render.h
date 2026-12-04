@@ -75,9 +75,12 @@ typedef struct fc_renderer {
         gm_vec2u caret;
         uint32_t scroll;
         uint32_t scroll_thresh;
+        size_t max_text;
 
+        bool hooked;
         void *load;
         void (*on_run)(struct fc_renderer *);
+        void (*on_close)(struct fc_renderer *);
     } prompt;
 } fc_renderer;
 
@@ -93,7 +96,7 @@ fc_renderer_ex fc_renderer_new(
 void fc_renderer_close(fc_renderer *renderer);
 void fc_renderer_resize(fc_renderer *renderer, gm_vec2u resolution);
 
-fc_ex fc_prompt_open(fc_renderer *renderer);
+fc_ex fc_prompt_open(fc_renderer *renderer, char *existing, size_t ex_s);
 void fc_prompt_close(fc_renderer *renderer);
 static inline void fc_prompt_clear(fc_renderer *renderer) {
     memset(renderer->prompt.text, 0, renderer->prompt.options.max_text);

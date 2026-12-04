@@ -1,34 +1,34 @@
 /* -- Special -- */\
-BLOCK(AIR,     "Air",       0, 0, {  0,   0,   0,   0})\
-BLOCK(BARRIER, "Barrier",   0, 1, {  0,   0,   0,   0})\
+BLOCK(AIR,     "Air",       0, 0, 0, NULL, {  0,   0,   0,   0}) TEX(0, 0, 0)\
+BLOCK(BARRIER, "Barrier",   0, 1, 0, NULL,  {  0,   0,   0,   0}) TEX(0, 0, 0)\
+BLOCK(SCRBLOCK, "ScriptBlock",   0, 1, 1, fc_scrblock_create,  {255, 150, 150, 254}) TEX(11, 11, 11)\
+BLOCK(SCRTRIGGER, "ScriptTrigger",   0, 0, 1, fc_scrtrigger_create,  {150, 150, 255, 60}) TEX(12, 12, 12)\
 /* -- Terrain -- */\
-BLOCK(GRASS,   "Grass",     0, 1, { 95, 155,  95, 255})\
-BLOCK(DIRT,    "Dirt",      0, 1, {125, 100,  85, 255})\
-BLOCK(STONE,   "Stone",     0, 1, {151, 157, 166, 255})\
-BLOCK(SAND,    "Sand",      0, 1, {220, 205, 150, 255})\
-BLOCK(WATER,   "Water",     0, 0, { 85,  85, 255,  85})\
+BLOCK(GRASS,   "Grass",     0, 1, 1, NULL, {255, 255, 255, 255}) TEX(1, 3, 2)\
+BLOCK(DIRT,    "Dirt",      0, 1, 1, NULL, {255, 255, 255, 255}) TEX(3, 3, 3)\
+BLOCK(STONE,   "Stone",     0, 1, 1, NULL, {255, 255, 255, 255}) TEX(4, 4, 4)\
+BLOCK(SAND,    "Sand",      0, 1, 1, NULL, {255, 255, 255, 255}) TEX(7, 7, 7)\
+BLOCK(WATER,   "Water",     0, 0, 0, NULL, {255, 255, 255, 200}) TEX(5, 5, 5)\
 /* -- Nature -- */\
-BLOCK(LOG,     "Log",       0, 1, {110,  80,  50, 255})\
-BLOCK(LEAVES,  "Leaves",    0, 1, { 60, 140,  50, 255})\
+BLOCK(LOG,     "Log",       0, 1, 1, NULL, {255, 255, 255, 255}) TEX(10, 10, 9)\
+BLOCK(LEAVES,  "Leaves",    0, 1, 1, NULL, {255, 255, 255, 254}) TEX(6, 6, 6)\
 /* -- Building -- */\
-BLOCK(PLANKS,  "Planks",    0, 1, {175, 135,  85, 255})\
-BLOCK(BRICK,   "Brick",     0, 1, {160,  75,  60, 255})\
-BLOCK(GLASS,   "Glass",     0, 1, {180, 180, 180,  85})\
-BLOCK(ICE,     "Ice",       0, 1, {170, 210, 255, 170})\
+BLOCK(BRICK,   "Brick",     0, 1, 1, NULL, {255, 255, 255, 255}) TEX(14, 14, 14)\
+BLOCK(GLASS,   "Glass",     0, 1, 1, NULL, {255, 255, 255, 254}) TEX(8, 8, 8)\
 /* -- Colors -- */\
-BLOCK(WHITE,   "White",     0, 1, {235, 235, 235, 255})\
-BLOCK(GRAY,    "Gray",      0, 1, {120, 120, 125, 255})\
-BLOCK(BLACK,   "Black",     0, 1, { 35,  35,  40, 255})\
-BLOCK(RED,     "Red",       0, 1, {255,  85,  85, 255})\
-BLOCK(ORANGE,  "Orange",    0, 1, {255, 150,  60, 255})\
-BLOCK(YELLOW,  "Yellow",    0, 1, {200, 200, 100, 255})\
-BLOCK(LIME,    "Lime",      0, 1, {150, 230,  70, 255})\
-BLOCK(GREEN,   "Green",     0, 1, { 50, 140,  60, 255})\
-BLOCK(CYAN,    "Cyan",      0, 1, { 70, 200, 210, 255})\
-BLOCK(BLUE,    "Blue",      0, 1, { 85,  85, 255, 255})\
-BLOCK(PURPLE,  "Purple",    0, 1, {175,  85, 175, 255})\
-BLOCK(PINK,    "Pink",      0, 1, {245, 150, 190, 255})\
-BLOCK(BROWN,   "Brown",     0, 1, {120,  80,  50, 255})\
+BLOCK(WHITE,   "White",     0, 1, 1, NULL, {235, 235, 235, 255}) TEX(15, 15, 15)\
+BLOCK(GRAY,    "Gray",      0, 1, 1, NULL, {120, 120, 125, 255}) TEX(16, 16, 16)\
+BLOCK(BLACK,   "Black",     0, 1, 1, NULL, { 35,  35,  40, 255}) TEX(17, 17, 17)\
+BLOCK(RED,     "Red",       0, 1, 1, NULL, {255,  85,  85, 255}) TEX(18, 18, 18)\
+BLOCK(ORANGE,  "Orange",    0, 1, 1, NULL, {255, 150,  60, 255}) TEX(19, 19, 19)\
+BLOCK(YELLOW,  "Yellow",    0, 1, 1, NULL, {200, 200, 100, 255}) TEX(20, 20, 20)\
+BLOCK(LIME,    "Lime",      0, 1, 1, NULL, {150, 230,  70, 255}) TEX(21, 21, 21)\
+BLOCK(GREEN,   "Green",     0, 1, 1, NULL, { 50, 140,  60, 255}) TEX(22, 22, 22)\
+BLOCK(CYAN,    "Cyan",      0, 1, 1, NULL, { 70, 200, 210, 255}) TEX(23, 23, 23)\
+BLOCK(BLUE,    "Blue",      0, 1, 1, NULL, { 85,  85, 255, 255}) TEX(24, 24, 24)\
+BLOCK(PURPLE,  "Purple",    0, 1, 1, NULL, {175,  85, 175, 255}) TEX(25, 25, 25)\
+BLOCK(PINK,    "Pink",      0, 1, 1, NULL, {245, 150, 190, 255}) TEX(26, 26, 26)\
+BLOCK(BROWN,   "Brown",     0, 1, 1, NULL, {120,  80,  50, 255}) TEX(27, 27, 27)\
 /* -- Lights -- */\
-BLOCK(LIGHT,   "Light",    12, 1, {225, 225, 175, 255})\
-BLOCK(BLIGHT,  "Bright",   30, 1, {225, 225, 175, 255})
+BLOCK(LIGHT,   "Light",    12, 1, 1, NULL, {225, 225, 175, 255}) TEX(13, 13, 13)\
+BLOCK(BLIGHT,  "Bright",   30, 1, 1, NULL, {225, 225, 175, 255}) TEX(13, 13, 13)
