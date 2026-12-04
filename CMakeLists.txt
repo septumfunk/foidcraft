@@ -33,6 +33,7 @@ target_compile_options(${PROJECT_NAME} PRIVATE
   -Wundef
   -Wnull-dereference
   -Wno-unused-function
+  -Wno-format-truncation
   $<$<CONFIG:Release>:-O3>
 )
 set_target_properties(${PROJECT_NAME} PROPERTIES
