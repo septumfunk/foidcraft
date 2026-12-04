@@ -1,3 +1,4 @@
+#include "gamma/render.h"
 #include "log.h"
 #include "pub/world.h"
 #include "render.h"
@@ -8,6 +9,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <SDL3_mixer/SDL_mixer.h>
+#include <sf/fs.h>
 
 #define FPS_SAMPLE 16
 #define DAY_LENGTH (5.0f * 60.0f)
@@ -38,6 +40,8 @@ typedef struct {
 
     fc_api scr_api;
     fc_blockscr *scr;
+
+    gm_texture texturepack;
 } fc_game;
 
 static fc_config fc_game_config(void) {
@@ -234,6 +238,21 @@ static bool fc_game_create(fc_game *out) {
 
     out->world.player.cam.transform.parent = &out->world.player.tf;
     fc_audio_init(out);
+
+    sf_fsb_ex ex2;
+    sf_str path = sf_lit("assets/atlas.rgba");
+    if (!sf_file_exists(path) || !(ex2 = sf_file_buffer(path)).is_ok) {
+        fc_log_err(stderr, "Missing texture: assets/atlas.rgba");
+        return false;
+    }
+    sf_buffer *buf = &ex2.ok;
+    if (buf->size != FC_ATLAS_X * FC_ATLAS_Y * sizeof(gm_pcolor)) {
+        fc_log_err(stderr, "Corrupt texture: assets/atlas.rgba");
+        return false;
+    }
+    out->texturepack = gm_texture_new((gm_vec2u){FC_ATLAS_X, FC_ATLAS_Y}, (gm_pcolor *)buf->ptr);
+    out->world.atlas = &out->texturepack;
+    sf_buffer_clear(buf);
 
     return true;
 }

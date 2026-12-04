@@ -1,5 +1,6 @@
 #include "pub/world.h"
 #include "gamma/coord.h"
+#include "gamma/render.h"
 #include <SDL3/SDL.h>
 #include <assert.h>
 #include <stdlib.h>
@@ -59,9 +60,20 @@ static fc_blockent fc_scrtrigger_create(gm_vec3i pos) {
 }
 
 const fc_blockinfo FC_BLOCKDATA[FC_BLOCK_COUNT] = {
+#define TEX(top, bottom, sides)
 #define BLOCK(name, string, emission, solid, breakable, ent, ...) \
-    {FC_BLOCK_##name, string, __VA_ARGS__, emission, solid,breakable, ent},
+    {FC_BLOCK_##name, string, __VA_ARGS__, emission, solid, breakable, ent},
 #include "pub/block.def"
+#undef BLOCK
+#undef TEX
+};
+const fc_blocktex FC_BLOCKTEX[FC_BLOCK_COUNT] = {
+#define BLOCK(name, string, emission, solid, breakable, ent, ...)
+
+#define TEX(top, bottom, sides) \
+    {top, bottom, sides},
+#include "pub/block.def"
+#undef TEX
 #undef BLOCK
 };
 
@@ -224,8 +236,10 @@ void fc_world_free(fc_world *world) {
     for (size_t i = 0; i < count; ++i) {
         if (world->chunks && !fc_chunk_isuniform(world->chunks[i]))
             free(world->chunks[i]);
-        if (world->chunk_meshes && world->chunk_meshes[i].generated)
+        if (world->chunk_meshes && world->chunk_meshes[i].generated) {
             free(world->chunk_meshes[i].mesh.tris);
+            free(world->chunk_meshes[i].mesh.uvs);
+        }
     }
     free(world->chunk_meshes);
     free(world->chunks);
@@ -255,104 +269,152 @@ void fc_world_update_sky(fc_world *world, int32_t x, int32_t z) {
     world->sky[gx + (int32_t)world->size.x * FC_CHUNK_X * gz] = h;
 }
 
-#define VEC_NAME gm_tris
+#define VEC_NAME fc_tris
 #define VEC_T gm_tri3
 #define VSIZE_T uint32_t
 #define VSIZE_MAX UINT32_MAX
 #include <sf/containers/vec.h>
+typedef struct {
+    gm_vec2 uvs[3];
+} fc_uvgroup;
+#define VEC_NAME fc_uvs
+#define VEC_T gm_vec2
+#define VSIZE_T uint32_t
+#define VSIZE_MAX UINT32_MAX
+#include <sf/containers/vec.h>
+static inline void fc_adduv(fc_uvs *uvs, fc_uvgroup group) {
+    fc_uvs_push(uvs, group.uvs[0]);
+    fc_uvs_push(uvs, group.uvs[1]);
+    fc_uvs_push(uvs, group.uvs[2]);
+}
 
 typedef enum {
     UP, DOWN, LEFT, RIGHT,
     FRONT, BACK,
 } fc_blockface;
-static inline void generate_face(gm_tris *tris, fc_blockface face, gm_vec3i pos, gm_vec3i sz, gm_color color) {
+static inline gm_vec2 fc_atlas_uv(const gm_texture *tex, uint16_t i) {
+    uint32_t tile = tex->size.x / FC_ATLAS_W;
+    uint32_t rows = tex->size.y / tile;
+    if (i >= FC_ATLAS_W * rows)
+        return GM_VEC2_NULL;
+
+    return (gm_vec2){
+        (float)((i % FC_ATLAS_W) * tile) / (float)tex->size.x,
+        (float)((i / FC_ATLAS_W) * tile) / (float)tex->size.y,
+    };
+}
+static inline void generate_face(fc_tris *tris, fc_uvs *uvs, gm_texture *tex, fc_blockface face, gm_vec3i pos, gm_vec3i sz, uint16_t tile) {
     float x0 = (float)pos.x, x1 = x0 + (float)sz.x;
     float y0 = (float)pos.y, y1 = y0 + (float)sz.y;
     float z0 = (float)pos.z, z1 = z0 + (float)sz.z;
+    gm_color white = {255, 255, 255, 255};
+
+    const float e = 0.0001f;
+    gm_vec2 uv = fc_atlas_uv(tex, tile);
+    float du = 1.0f / (float)FC_ATLAS_W;
+    float dv = (float)(tex->size.x / FC_ATLAS_W) / (float)tex->size.y;
+
+    gm_vec2 tl = {uv.x + e,      uv.y + e};
+    gm_vec2 tr = {uv.x + du - e, uv.y + e};
+    gm_vec2 bl = {uv.x + e,      uv.y + dv - e};
+    gm_vec2 br = {uv.x + du - e, uv.y + dv - e};
+
     switch (face) {
         case UP:
-            gm_tris_push(tris, (gm_tri3) {
+            fc_tris_push(tris, (gm_tri3) {
                 {x0, y1, z0},
                 {x0, y1, z1},
                 {x1, y1, z1},
-                color, color, color
+                white, white, white
             });
-            gm_tris_push(tris, (gm_tri3) {
+            fc_adduv(uvs, (fc_uvgroup){{bl, tl, tr}});
+            fc_tris_push(tris, (gm_tri3) {
                 {x0, y1, z0},
                 {x1, y1, z1},
                 {x1, y1, z0},
-                color, color, color
+                white, white, white
             });
+            fc_adduv(uvs, (fc_uvgroup){{bl, tr, br}});
             break;
         case DOWN:
-            gm_tris_push(tris, (gm_tri3) {
+            fc_tris_push(tris, (gm_tri3) {
                 {x0, y0, z0},
                 {x1, y0, z0},
                 {x1, y0, z1},
-                color, color, color
+                white, white, white
             });
-            gm_tris_push(tris, (gm_tri3) {
+            fc_adduv(uvs, (fc_uvgroup){{br, bl, tl}});
+            fc_tris_push(tris, (gm_tri3) {
                 {x0, y0, z0},
                 {x1, y0, z1},
                 {x0, y0, z1},
-                color, color, color
+                white, white, white
             });
+            fc_adduv(uvs, (fc_uvgroup){{br, tl, tr}});
             break;
         case LEFT:
-            gm_tris_push(tris, (gm_tri3) {
+            fc_tris_push(tris, (gm_tri3) {
                 {x0, y0, z0},
                 {x0, y0, z1},
                 {x0, y1, z1},
-                color, color, color
+                white, white, white
             });
-            gm_tris_push(tris, (gm_tri3) {
+            fc_adduv(uvs, (fc_uvgroup){{br, bl, tl}});
+            fc_tris_push(tris, (gm_tri3) {
                 {x0, y0, z0},
                 {x0, y1, z1},
                 {x0, y1, z0},
-                color, color, color
+                white, white, white
             });
+            fc_adduv(uvs, (fc_uvgroup){{br, tl, tr}});
             break;
         case RIGHT:
-            gm_tris_push(tris, (gm_tri3) {
+            fc_tris_push(tris, (gm_tri3) {
                 {x1, y0, z0},
                 {x1, y1, z0},
                 {x1, y1, z1},
-                color, color, color
+                white, white, white
             });
-            gm_tris_push(tris, (gm_tri3) {
+            fc_adduv(uvs, (fc_uvgroup){{bl, tl, tr}});
+            fc_tris_push(tris, (gm_tri3) {
                 {x1, y0, z0},
                 {x1, y1, z1},
                 {x1, y0, z1},
-                color, color, color
+                white, white, white
             });
+            fc_adduv(uvs, (fc_uvgroup){{bl, tr, br}});
             break;
         case FRONT:
-            gm_tris_push(tris, (gm_tri3) {
+            fc_tris_push(tris, (gm_tri3) {
                 {x0, y0, z1},
                 {x1, y0, z1},
                 {x1, y1, z1},
-                color, color, color
+                white, white, white
             });
-            gm_tris_push(tris, (gm_tri3) {
+            fc_adduv(uvs, (fc_uvgroup){{br, bl, tl}});
+            fc_tris_push(tris, (gm_tri3) {
                 {x0, y0, z1},
                 {x1, y1, z1},
                 {x0, y1, z1},
-                color, color, color
+                white, white, white
             });
+            fc_adduv(uvs, (fc_uvgroup){{br, tl, tr}});
             break;
         case BACK:
-            gm_tris_push(tris, (gm_tri3) {
+            fc_tris_push(tris, (gm_tri3) {
                 {x0, y0, z0},
                 {x1, y1, z0},
                 {x1, y0, z0},
-                color, color, color
+                white, white, white
             });
-            gm_tris_push(tris, (gm_tri3) {
+            fc_adduv(uvs, (fc_uvgroup){{bl, tr, br}});
+            fc_tris_push(tris, (gm_tri3) {
                 {x0, y0, z0},
                 {x0, y1, z0},
                 {x1, y1, z0},
-                color, color, color
+                white, white, white
             });
+            fc_adduv(uvs, (fc_uvgroup){{bl, tl, tr}});
             break;
     }
 }
@@ -373,7 +435,8 @@ static inline fc_blockid fc_block_at(const fc_world *world, gm_vec3u cpos, int32
     return fc_chunk_getblock(chunk, (gm_vec3u){(uint32_t)x, (uint32_t)y, (uint32_t)z}).id;
 }
 static void fc_chunk_meshr(fc_world *world, const fc_chunkdata chunk, size_t index) {
-    gm_tris tris = gm_tris_new();
+    fc_tris tris = fc_tris_new();
+    fc_uvs uvs = fc_uvs_new();
     // recover chunk position
     gm_vec3u cpos = {
         (uint32_t)(index % world->size.x),
@@ -455,7 +518,13 @@ static void fc_chunk_meshr(fc_world *world, const fc_chunkdata chunk, size_t ind
                     gm_vec3i sz = {size[0], size[1], size[2]};
 
                     // generate
-                    generate_face(&tris, faces[f].face, pos, sz, fc_blockdata(me).color);
+                    uint16_t id = FC_BLOCKTEX[me].sides;
+                    if (faces[f].face == UP)
+                        id = FC_BLOCKTEX[me].top;
+                    if (faces[f].face == DOWN)
+                        id = FC_BLOCKTEX[me].bottom;
+
+                    generate_face(&tris, &uvs, world->atlas, faces[f].face, pos, sz, id);
 
                     i += w;
                 }
@@ -464,7 +533,10 @@ static void fc_chunk_meshr(fc_world *world, const fc_chunkdata chunk, size_t ind
     }
 
     gm_mesh mesh = gm_mesh_new(tris.count, tris.data);
-    gm_tris_free(&tris);
+    if (uvs.data)
+        gm_mesh_texture(&mesh, world->atlas, uvs.data);
+    fc_tris_free(&tris);
+    fc_uvs_free(&uvs);
 
     if (!world->chunk_meshes) {
         world->chunk_meshes = calloc(world->size.x * world->size.y * world->size.z, sizeof(fc_chunkmesh));
@@ -472,8 +544,10 @@ static void fc_chunk_meshr(fc_world *world, const fc_chunkdata chunk, size_t ind
     }
 
     fc_chunkmesh *m = world->chunk_meshes + index;
-    if (m->generated)
+    if (m->generated) {
         free(m->mesh.tris);
+        free(m->mesh.uvs);
+    }
 
     *m = (fc_chunkmesh) {mesh, true};
 }

@@ -14,9 +14,13 @@
 #define FC_WORLD_Z 10
 
 #define FC_CMD_MAXLEN 2048
+#define FC_ATLAS_X 256
+#define FC_ATLAS_Y 128
+#define FC_ATLAS_W (FC_ATLAS_X / 16)
 
 /// Loading blocks from block.def
 typedef enum {
+#define TEX(top, bottom, sides)
 #define BLOCK(name, string, ...) FC_BLOCK_##name,
 #include "block.def"
 #undef BLOCK
@@ -73,6 +77,13 @@ extern const fc_blockinfo FC_BLOCKDATA[FC_BLOCK_COUNT];
 #define fc_istransparent(id) (FC_BLOCKDATA[(id)].color.a != 255)
 #define fc_solid(id) (FC_BLOCKDATA[(id)].solid)
 
+typedef struct {
+    uint16_t top;
+    uint16_t bottom;
+    uint16_t sides;
+} fc_blocktex;
+extern const fc_blocktex FC_BLOCKTEX[FC_BLOCK_COUNT];
+
 typedef fc_block *fc_chunkdata;
 
 fc_chunkdata fc_chunk_uniform(fc_blockid fill);
@@ -108,6 +119,8 @@ typedef struct {
 
     fc_chunkmesh *chunk_meshes;
     fc_blockents ents;
+
+    gm_texture *atlas;
 } fc_world;
 
 static inline fc_blockent *fc_world_getent(fc_world *world, gm_vec3i pos) {
