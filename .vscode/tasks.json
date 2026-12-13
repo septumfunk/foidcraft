@@ -1,20 +1,29 @@
 {
-    // See https://go.microsoft.com/fwlink/?LinkId=733558
-    // for the documentation about the tasks.json format
     "version": "2.0.0",
     "tasks": [
         {
             "label": "CMake Configure",
             "type": "cmake",
             "command": "configure",
-            "preset": "${command:cmake.activeConfigurePresetName}",
+            "preset": "${command:cmake.activeConfigurePresetName}"
         },
         {
             "label": "CMake Build",
             "type": "cmake",
             "command": "build",
             "preset": "${command:cmake.activeConfigurePresetName}",
-            "dependsOn": ["CMake Configure"],
+            "dependsOn": [
+                "CMake Configure"
+            ]
+        },
+        {
+            "label": "XCode iPad",
+            "type": "shell",
+            "command": "xcrun devicectl device install app --device 00008160-0006203E36A80036 build/ios/Release-iphoneos/foidcraft.app && xcrun devicectl device process launch --console --device 00008160-0006203E36A80036 com.septumfunk.foidcraft",
+            "dependsOn": [
+                "CMake Build"
+            ],
+            "problemMatcher": []
         }
     ]
 }

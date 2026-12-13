@@ -42,6 +42,19 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 add_compile_definitions(_USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
 
 # -- Fetch Dependencies
+if(IOS)
+  set(SDL_SHARED OFF)
+  set(SDL_STATIC ON)
+  set(BUILD_SHARED_LIBS OFF)
+  set(SDLTTF_VENDORED ON)
+  set_target_properties(foidcraft PROPERTIES
+    MACOSX_BUNDLE ON
+    MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/Info.plist.in
+    MACOSX_BUNDLE_GUI_IDENTIFIER com.septumfunk.foidcraft
+    XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER com.septumfunk.foidcraft
+    XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "2"
+  )
+endif()
 
 include(FetchContent)
 # sf-std

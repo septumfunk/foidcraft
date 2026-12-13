@@ -17,7 +17,7 @@
 #define FC_MASK_SIZE \
     GM_MAX(FC_CHUNK_X * FC_CHUNK_Y, GM_MAX(FC_CHUNK_Y * FC_CHUNK_Z, FC_CHUNK_X * FC_CHUNK_Z))
 
-#define FC_SEA_LEVEL -1
+#define FC_SEA_LEVEL 5
 #define FC_TREE_CHANCE 150
 
 // Blocks

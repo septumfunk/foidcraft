@@ -9,9 +9,9 @@
 #define FC_CHUNK_Y 32
 #define FC_CHUNK_Z 16
 
-#define FC_WORLD_X 10
+#define FC_WORLD_X 64
 #define FC_WORLD_Y 8
-#define FC_WORLD_Z 10
+#define FC_WORLD_Z 64
 
 #define FC_CMD_MAXLEN 2048
 

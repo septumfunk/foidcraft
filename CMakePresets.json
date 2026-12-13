@@ -50,6 +50,18 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       }
+    },
+    {
+      "name": "target-ipad",
+      "generator": "Xcode",
+      "binaryDir": "${sourceDir}/build/ios",
+      "cacheVariables": {
+        "CMAKE_SYSTEM_NAME": "iOS",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "15.0",
+        "CMAKE_XCODE_ATTRIBUTE_DEVELOPMENT_TEAM": "YH8CJJ6TZ9",
+        "CMAKE_XCODE_ATTRIBUTE_CODE_SIGN_STYLE": "Automatic",
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     }
   ],
   "buildPresets": [
@@ -68,6 +80,12 @@
     {
       "name": "profile-mac",
       "configurePreset": "profile-mac"
+    },
+    {
+      "name": "target-ipad",
+      "configurePreset": "target-ipad",
+      "configuration": "Release",
+      "nativeToolOptions": ["-allowProvisioningUpdates"]
     }
   ]
 }
